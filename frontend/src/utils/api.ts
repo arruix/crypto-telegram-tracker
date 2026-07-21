@@ -174,21 +174,67 @@ export interface ViabilityAnalysis {
   sentiment_summary: string;
   news: NewsItem[];
   market_data: MarketData | null;
+  technical_data?: {
+    rsi: number;
+    ema_50: number;
+    ema_200: number;
+    volume_spike: boolean;
+    current_volume: number;
+    avg_volume_24h: number;
+    trend: string;
+    tf_15m_rsi: number;
+    tf_15m_trend: string;
+    tf_4h_rsi: number;
+    tf_4h_trend: string;
+  } | null;
+  futures_data?: {
+    funding_rate: number;
+    long_short_ratio: number;
+    sentiment: string;
+    open_interest_change_1h: number;
+    whale_activity: string;
+  } | null;
+  btc_correlation?: {
+    btc_trend: string;
+    aligned: boolean;
+  } | null;
   breakdown: {
     sentiment: number;
     momentum: number;
     alignment: number;
     history: number;
+    technical?: number;
+    volume?: number;
+    futures?: number;
   };
   recommendations: string[];
   prediction?: MarketPrediction | null;
 }
 
-export async function getSignalViability(coin: string, direction?: string): Promise<ViabilityAnalysis> {
+export async function getSignalViability(
+  coin: string, 
+  direction?: string,
+  weights?: {
+    sentiment: number;
+    momentum: number;
+    technical: number;
+    volume: number;
+    futures: number;
+    history: number;
+  }
+): Promise<ViabilityAnalysis> {
   const url = new URL(`${API_BASE}/viability`);
   url.searchParams.append('coin', coin);
   if (direction) {
     url.searchParams.append('direction', direction);
+  }
+  if (weights) {
+    url.searchParams.append('w_sentiment', weights.sentiment.toString());
+    url.searchParams.append('w_momentum', weights.momentum.toString());
+    url.searchParams.append('w_technical', weights.technical.toString());
+    url.searchParams.append('w_volume', weights.volume.toString());
+    url.searchParams.append('w_futures', weights.futures.toString());
+    url.searchParams.append('w_history', weights.history.toString());
   }
   const res = await fetch(url.toString());
   if (!res.ok) {
@@ -214,6 +260,30 @@ export async function getMarketScan(): Promise<ScannedOpportunity[]> {
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.detail || 'Error al escanear el mercado');
+  }
+  return res.json();
+}
+
+export interface BacktestOptimizeResult {
+  status: string;
+  optimal_weights: {
+    sentiment: number;
+    momentum: number;
+    technical: number;
+    volume: number;
+    futures: number;
+    history: number;
+  };
+  accuracy_percent: number;
+  signals_evaluated: number;
+  message: string;
+}
+
+export async function runBacktestOptimization(): Promise<BacktestOptimizeResult> {
+  const res = await fetch(`${API_BASE}/backtest-optimize`);
+  if (!res.ok) {
+    const errorData = await res.json().catch(() => ({}));
+    throw new Error(errorData.detail || 'Error al optimizar pesos en el servidor');
   }
   return res.json();
 }

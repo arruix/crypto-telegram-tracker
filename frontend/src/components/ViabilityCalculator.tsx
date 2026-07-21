@@ -14,7 +14,7 @@ import {
   ShieldAlert,
   Loader2
 } from 'lucide-react';
-import { getSignalViability } from '../utils/api';
+import { getSignalViability, runBacktestOptimization } from '../utils/api';
 import type { CryptoSignal, ViabilityAnalysis } from '../utils/api';
 
 interface ViabilityCalculatorProps {
@@ -46,18 +46,65 @@ export default function ViabilityCalculator({
   const [analysis, setAnalysis] = useState<ViabilityAnalysis | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Weights configuration state
+  const [showWeightsConfig, setShowWeightsConfig] = useState(false);
+  const [optimizing, setOptimizing] = useState(false);
+  const [optResult, setOptResult] = useState<any>(null);
+  const [weights, setWeights] = useState({
+    sentiment: 0.15,
+    momentum: 0.15,
+    technical: 0.20,
+    volume: 0.15,
+    futures: 0.15,
+    history: 0.20
+  });
+
   // Trigger analysis
-  const handleAnalyze = async (coinSymbol: string, tradeDir: 'LONG' | 'SHORT' | 'NEUTRAL') => {
+  const handleAnalyze = async (
+    coinSymbol: string, 
+    tradeDir: 'LONG' | 'SHORT' | 'NEUTRAL',
+    currentWeights = weights
+  ) => {
     setLoading(true);
     setError(null);
     try {
-      const result = await getSignalViability(coinSymbol, tradeDir === 'NEUTRAL' ? undefined : tradeDir);
+      const result = await getSignalViability(
+        coinSymbol, 
+        tradeDir === 'NEUTRAL' ? undefined : tradeDir,
+        currentWeights
+      );
       setAnalysis(result);
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Error al conectar con el servidor de análisis.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Run weights backtesting optimization
+  const handleOptimizeWeights = async () => {
+    setOptimizing(true);
+    setError(null);
+    setOptResult(null);
+    try {
+      const res = await runBacktestOptimization();
+      if (res.status === 'success') {
+        setWeights(res.optimal_weights);
+        setOptResult(res);
+        // Re-analyze with new weights if coin is selected
+        const coinQuery = isCustom ? customCoin.trim().toUpperCase() : selectedCoin;
+        if (coinQuery) {
+          handleAnalyze(coinQuery, direction, res.optimal_weights);
+        }
+      } else {
+        setError(res.message);
+      }
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'Error al optimizar los pesos de análisis.');
+    } finally {
+      setOptimizing(false);
     }
   };
 
@@ -79,7 +126,7 @@ export default function ViabilityCalculator({
       setDirection(validDir);
 
       // Run analysis automatically
-      handleAnalyze(cleanCoin, validDir);
+      handleAnalyze(cleanCoin, validDir, weights);
 
       // Clear the trigger flags in parent
       if (onClearInitial) {
@@ -95,7 +142,7 @@ export default function ViabilityCalculator({
       setError('Por favor, ingresa un símbolo de moneda válido.');
       return;
     }
-    handleAnalyze(coinQuery, direction);
+    handleAnalyze(coinQuery, direction, weights);
   };
 
   // Helper for color mapping of score
@@ -235,6 +282,90 @@ export default function ViabilityCalculator({
             )}
           </button>
         </form>
+        
+        {/* Advanced Weights Config Button & Panel */}
+        <div style={{ marginTop: '20px', borderTop: '1px solid var(--border-color)', paddingTop: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <button 
+            type="button" 
+            className="btn btn-secondary"
+            onClick={() => setShowWeightsConfig(!showWeightsConfig)}
+            style={{ fontSize: '13px', padding: '6px 12px' }}
+          >
+            {showWeightsConfig ? 'Ocultar Pesos Avanzados' : 'Ajustar Pesos Avanzados'}
+          </button>
+          
+          {optResult && (
+            <span style={{ fontSize: '12.5px', color: 'var(--color-long)' }}>
+              Pesos optimizados con <strong>{optResult.signals_evaluated}</strong> señales ({optResult.accuracy_percent}% de acierto histórico).
+            </span>
+          )}
+        </div>
+
+        {showWeightsConfig && (
+          <div style={{ marginTop: '16px', padding: '16px', background: 'rgba(255, 255, 255, 0.01)', border: '1px solid var(--border-color)', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h4 style={{ margin: 0, fontSize: '14px', color: 'var(--text-primary)' }}>Ponderación de Factores (Suman {Math.round(Object.values(weights).reduce((a, b) => a + b, 0) * 100)}%)</h4>
+                <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-secondary)' }}>Ajusta la importancia de cada factor o ejecute la optimización automática.</p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={handleOptimizeWeights}
+                disabled={optimizing}
+                style={{ fontSize: '12px', padding: '6px 12px', height: 'auto', background: 'var(--color-gold)', borderColor: 'var(--color-gold)' }}
+              >
+                {optimizing ? (
+                  <>
+                    <Loader2 className="spinner" size={12} style={{ animation: 'spin 1s linear infinite', marginRight: '6px' }} />
+                    Backtesting...
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={12} style={{ marginRight: '6px' }} />
+                    Optimizar con Backtesting
+                  </>
+                )}
+              </button>
+            </div>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px' }}>
+              {Object.entries(weights).map(([key, value]) => {
+                const labelMap: Record<string, string> = {
+                  sentiment: 'Noticias / IA (Sentimiento)',
+                  momentum: 'Tendencia 24h (Binance)',
+                  technical: 'Análisis Técnico (RSI/EMA)',
+                  volume: 'Volumen (Spikes)',
+                  futures: 'Futuros (Funding/Ratio)',
+                  history: 'Historial del Canal'
+                };
+                return (
+                  <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    <label style={{ fontSize: '12px', color: 'var(--text-secondary)', display: 'flex', justifyContent: 'space-between' }}>
+                      <span>{labelMap[key] || key}</span>
+                      <strong>{(value * 100).toFixed(0)}%</strong>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={Math.round(value * 100)}
+                      onChange={(e) => {
+                        const newVal = parseFloat(e.target.value) / 100;
+                        setWeights(prev => ({
+                          ...prev,
+                          [key]: newVal
+                        }));
+                      }}
+                      style={{ width: '100%', accentColor: 'var(--color-primary)' }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
 
       {error && (
@@ -409,6 +540,63 @@ export default function ViabilityCalculator({
                       </div>
                     </div>
 
+                    {/* 5. Technical Indicators */}
+                    {analysis.breakdown.technical !== undefined && (
+                      <div className="breakdown-row">
+                        <div className="breakdown-info">
+                          <span>Análisis Técnico (RSI/EMA)</span>
+                          <strong>{analysis.breakdown.technical}%</strong>
+                        </div>
+                        <div className="breakdown-bar-bg">
+                          <div 
+                            className="breakdown-bar-fill" 
+                            style={{ 
+                              width: `${analysis.breakdown.technical}%`, 
+                              background: '#3b82f6' 
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 6. Volume Analysis */}
+                    {analysis.breakdown.volume !== undefined && (
+                      <div className="breakdown-row">
+                        <div className="breakdown-info">
+                          <span>Análisis de Volumen</span>
+                          <strong>{analysis.breakdown.volume}%</strong>
+                        </div>
+                        <div className="breakdown-bar-bg">
+                          <div 
+                            className="breakdown-bar-fill" 
+                            style={{ 
+                              width: `${analysis.breakdown.volume}%`, 
+                              background: '#06b6d4' 
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* 7. Futures Market */}
+                    {analysis.breakdown.futures !== undefined && (
+                      <div className="breakdown-row">
+                        <div className="breakdown-info">
+                          <span>Mercado de Futuros</span>
+                          <strong>{analysis.breakdown.futures}%</strong>
+                        </div>
+                        <div className="breakdown-bar-bg">
+                          <div 
+                            className="breakdown-bar-fill" 
+                            style={{ 
+                              width: `${analysis.breakdown.futures}%`, 
+                              background: '#8b5cf6' 
+                            }}
+                          ></div>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
 
                 </div>
@@ -516,6 +704,28 @@ export default function ViabilityCalculator({
 
             </div>
 
+          </div>
+
+          {/* New Card: Real-time Candlestick Chart (TradingView Widget) */}
+          <div className="glass-card" style={{ padding: '24px 28px' }}>
+            <h3 className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
+              <Coins size={18} style={{ color: 'var(--color-info)' }} />
+              Gráfico de Velas en Tiempo Real — {analysis.coin}/USDT (Binance)
+            </h3>
+            <div style={{ width: '100%', height: '380px', borderRadius: '12px', overflow: 'hidden', border: '1px solid var(--border-color)', background: '#131722' }}>
+              <iframe
+                title="tradingview-live-candlestick-chart"
+                src={`https://s.tradingview.com/widgetembed/?frameElementId=tradingview_chart&symbol=BINANCE%3A${(() => {
+                  const clean = analysis.coin.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                  return clean.endsWith('USDT') ? clean : `${clean}USDT`;
+                })()}&interval=60&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=131722&theme=dark&style=1`}
+                style={{ width: '100%', height: '100%', border: 'none' }}
+              />
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+              <Info size={14} style={{ color: 'var(--color-info)' }} />
+              <span>Gráfico interactivo que consulta datos de Binance en tiempo real. Puedes arrastrar, hacer zoom y usar herramientas de análisis técnico.</span>
+            </div>
           </div>
 
           {/* Middle Card: Suggested Operational Prediction (Entry, TP1/2/3, SL) */}
@@ -676,6 +886,125 @@ export default function ViabilityCalculator({
                 </div>
               </div>
 
+            </div>
+          )}
+
+          {/* New Card: Technical & Futures Indicators Detail */}
+          {analysis.technical_data && (
+            <div className="glass-card" style={{ padding: '24px 28px' }}>
+              <h3 className="chart-title" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '20px' }}>
+                <Activity size={18} style={{ color: 'var(--color-long)' }} />
+                Detalles del Análisis Técnico e Indicadores de Futuros
+              </h3>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
+                
+                {/* Multi-Timeframe Trend and RSI */}
+                <div style={{ padding: '16px', background: 'rgba(255, 255, 255, 0.01)', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', textTransform: 'uppercase', fontWeight: '700' }}>Tendencia y Multi-Temporalidad</span>
+                  <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', borderBottom: '1px solid rgba(255, 255, 255, 0.02)', paddingBottom: '4px' }}>
+                      <span>M15 Trend:</span>
+                      <strong style={{ color: analysis.technical_data.tf_15m_trend === 'BULLISH' ? 'var(--color-long)' : 'var(--color-short)' }}>
+                        {analysis.technical_data.tf_15m_trend === 'BULLISH' ? 'ALCISTA' : 'BAJISTA'} (RSI: {analysis.technical_data.tf_15m_rsi})
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', borderBottom: '1px solid rgba(255, 255, 255, 0.02)', paddingBottom: '4px' }}>
+                      <span>H1 Trend (RSI: {analysis.technical_data.rsi}):</span>
+                      <strong style={{ color: analysis.technical_data.trend === 'BULLISH' ? 'var(--color-long)' : analysis.technical_data.trend === 'BEARISH' ? 'var(--color-short)' : 'var(--text-muted)' }}>
+                        {analysis.technical_data.trend === 'BULLISH' ? 'ALCISTA' : analysis.technical_data.trend === 'BEARISH' ? 'BAJISTA' : 'NEUTRAL'}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                      <span>H4 Trend:</span>
+                      <strong style={{ color: analysis.technical_data.tf_4h_trend === 'BULLISH' ? 'var(--color-long)' : 'var(--color-short)' }}>
+                        {analysis.technical_data.tf_4h_trend === 'BULLISH' ? 'ALCISTA' : 'BAJISTA'} (RSI: {analysis.technical_data.tf_4h_rsi})
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Volume indicators */}
+                <div style={{ padding: '16px', background: 'rgba(255, 255, 255, 0.01)', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
+                  <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', textTransform: 'uppercase', fontWeight: '700' }}>Análisis de Volumen</span>
+                  <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                      <span>Volumen Actual (1h):</span>
+                      <strong>{analysis.technical_data.current_volume.toLocaleString()}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                      <span>Volumen Promedio 24h:</span>
+                      <strong>{analysis.technical_data.avg_volume_24h.toLocaleString()}</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                      <span>Pico de Volumen:</span>
+                      <strong style={{ color: analysis.technical_data.volume_spike ? 'var(--color-long)' : 'var(--text-muted)' }}>
+                        {analysis.technical_data.volume_spike ? 'SÍ (Volumen > 2x)' : 'NO'}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Futures details & Whale open interest */}
+                {analysis.futures_data && (
+                  <div style={{ padding: '16px', background: 'rgba(255, 255, 255, 0.01)', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', textTransform: 'uppercase', fontWeight: '700' }}>Métricas de Futuros & Open Interest</span>
+                    <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Funding Rate:</span>
+                        <strong style={{ color: analysis.futures_data.funding_rate > 0.0008 ? 'var(--color-short)' : 'var(--text-primary)' }}>
+                          {(analysis.futures_data.funding_rate * 100).toFixed(4)}%
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Long/Short Ratio:</span>
+                        <strong style={{ color: analysis.futures_data.long_short_ratio > 1.2 ? 'var(--color-long)' : analysis.futures_data.long_short_ratio < 0.8 ? 'var(--color-short)' : 'var(--text-primary)' }}>
+                          {analysis.futures_data.long_short_ratio.toFixed(2)}
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Open Interest (1h):</span>
+                        <strong style={{ color: analysis.futures_data.open_interest_change_1h > 0 ? 'var(--color-long)' : 'var(--color-short)' }}>
+                          {analysis.futures_data.open_interest_change_1h >= 0 ? '+' : ''}{analysis.futures_data.open_interest_change_1h}%
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Flujo de Ballenas:</span>
+                        <span className={`badge ${analysis.futures_data.whale_activity === 'ACCUMULATION' ? 'badge-long' : analysis.futures_data.whale_activity === 'DISTRIBUTION' ? 'badge-short' : 'badge-neutral'}`} style={{ padding: '1px 6px', fontSize: '9px' }}>
+                          {analysis.futures_data.whale_activity === 'ACCUMULATION' ? 'ACUMULACIÓN' : analysis.futures_data.whale_activity === 'DISTRIBUTION' ? 'DISTRIBUCIÓN' : analysis.futures_data.whale_activity === 'LIQUIDATION_SQUEEZE' ? 'SQUEEZE / VOLÁTIL' : 'NORMAL'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* BTC Correlation Macro Check */}
+                {analysis.btc_correlation && (
+                  <div style={{ padding: '16px', background: 'rgba(255, 255, 255, 0.01)', border: '1px solid var(--border-color)', borderRadius: '12px' }}>
+                    <span style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'block', textTransform: 'uppercase', fontWeight: '700' }}>Filtro Macro (Bitcoin)</span>
+                    <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Tendencia BTC:</span>
+                        <strong style={{ color: analysis.btc_correlation.btc_trend === 'BULLISH' ? 'var(--color-long)' : 'var(--color-short)' }}>
+                          {analysis.btc_correlation.btc_trend === 'BULLISH' ? 'ALCISTA' : 'BAJISTA'}
+                        </strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px' }}>
+                        <span>Alineación Macro:</span>
+                        <span className={`badge ${analysis.btc_correlation.aligned ? 'badge-long' : 'badge-short'}`} style={{ padding: '1px 6px', fontSize: '9px' }}>
+                          {analysis.btc_correlation.aligned ? 'ALINEADO' : 'PENALIZADO'}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '4px', lineHeight: '1.3' }}>
+                        {analysis.btc_correlation.aligned 
+                          ? 'La tendencia general de BTC respalda esta operación.'
+                          : 'Riesgo alto: La tendencia de BTC va en contra de la dirección sugerida.'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                
+              </div>
             </div>
           )}
 

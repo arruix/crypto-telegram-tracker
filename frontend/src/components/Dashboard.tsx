@@ -3,6 +3,119 @@ import type { CryptoSignal, ScannedOpportunity, SignalUpdate } from '../utils/ap
 import { getMarketScan, getUpdates } from '../utils/api';
 import { TrendingUp, Award, Activity, AlertCircle, Percent, Zap, RefreshCw, Loader2, ArrowUpRight, ArrowDownRight, Trophy } from 'lucide-react';
 
+interface MiniCandlestickChartProps {
+  coin: string;
+}
+
+function MiniCandlestickChart({ coin }: MiniCandlestickChartProps) {
+  const [klines, setKlines] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const cleanCoin = coin.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const symbol = cleanCoin.endsWith('USDT') ? cleanCoin : `${cleanCoin}USDT`;
+    
+    fetch(`https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=1h&limit=15`)
+      .then(res => {
+        if (!res.ok) throw new Error('API error');
+        return res.json();
+      })
+      .then(data => {
+        if (active) {
+          setKlines(data);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setError(true);
+          setLoading(false);
+        }
+      });
+      
+    return () => {
+      active = false;
+    };
+  }, [coin]);
+
+  if (loading) {
+    return (
+      <div style={{ height: '70px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255, 255, 255, 0.01)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)', marginTop: '12px' }}>
+        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Cargando vela...</span>
+      </div>
+    );
+  }
+
+  if (error || klines.length === 0) {
+    return (
+      <div style={{ height: '70px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255, 255, 255, 0.01)', borderRadius: '8px', border: '1px solid rgba(255, 255, 255, 0.05)', marginTop: '12px' }}>
+        <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Sin vela de Binance</span>
+      </div>
+    );
+  }
+
+  const parsed = klines.map(k => ({
+    open: parseFloat(k[1]),
+    high: parseFloat(k[2]),
+    low: parseFloat(k[3]),
+    close: parseFloat(k[4]),
+  }));
+
+  const highs = parsed.map(p => p.high);
+  const lows = parsed.map(p => p.low);
+  const maxVal = Math.max(...highs);
+  const minVal = Math.min(...lows);
+  const range = maxVal - minVal || 1;
+
+  const chartHeight = 50;
+  const chartWidth = 240;
+  const padding = 4;
+  const candleWidth = Math.floor((chartWidth - padding * 2) / parsed.length) - 3;
+  const step = (chartWidth - padding * 2) / parsed.length;
+
+  const getY = (val: number) => {
+    const percentage = (val - minVal) / range;
+    return chartHeight - padding - percentage * (chartHeight - padding * 2);
+  };
+
+  return (
+    <div style={{ marginTop: '12px', background: 'rgba(0, 0, 0, 0.15)', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9px', color: 'var(--text-secondary)', marginBottom: '4px', fontFamily: 'Space Grotesk' }}>
+        <span>Min: {minVal.toLocaleString(undefined, { maximumFractionDigits: 4 })}</span>
+        <span>Último: <strong style={{ color: 'var(--text-primary)' }}>{parsed[parsed.length - 1].close.toLocaleString(undefined, { maximumFractionDigits: 4 })}</strong></span>
+        <span>Max: {maxVal.toLocaleString(undefined, { maximumFractionDigits: 4 })}</span>
+      </div>
+      <svg width="100%" height={chartHeight} style={{ overflow: 'visible' }} viewBox={`0 0 ${chartWidth} ${chartHeight}`}>
+        <line x1="0" y1={getY(minVal)} x2={chartWidth} y2={getY(minVal)} stroke="rgba(255,255,255,0.03)" strokeDasharray="2,2" />
+        <line x1="0" y1={getY((minVal + maxVal) / 2)} x2={chartWidth} y2={getY((minVal + maxVal) / 2)} stroke="rgba(255,255,255,0.03)" strokeDasharray="2,2" />
+        <line x1="0" y1={getY(maxVal)} x2={chartWidth} y2={getY(maxVal)} stroke="rgba(255,255,255,0.03)" strokeDasharray="2,2" />
+        
+        {parsed.map((candle, idx) => {
+          const x = padding + idx * step;
+          const openY = getY(candle.open);
+          const closeY = getY(candle.close);
+          const highY = getY(candle.high);
+          const lowY = getY(candle.low);
+          
+          const isGreen = candle.close >= candle.open;
+          const color = isGreen ? 'var(--color-long)' : 'var(--color-short)';
+          const top = Math.min(openY, closeY);
+          const height = Math.max(1, Math.abs(openY - closeY));
+          
+          return (
+            <g key={idx}>
+              <line x1={x + candleWidth / 2} y1={highY} x2={x + candleWidth / 2} y2={lowY} stroke={color} strokeWidth="1" />
+              <rect x={x} y={top} width={candleWidth} height={height} fill={color} opacity={isGreen ? 0.8 : 0.9} rx="0.5" />
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 interface DashboardProps {
   signals: CryptoSignal[];
   onAnalyzeViability: (coin: string, direction: string) => void;
@@ -49,7 +162,7 @@ export default function Dashboard({ signals, onAnalyzeViability }: DashboardProp
 
   useEffect(() => {
     handleScan();
-    const scanInterval = setInterval(handleScan, 60000);
+    const scanInterval = setInterval(handleScan, 300000);
     
     fetchTargetHits();
     const hitsInterval = setInterval(fetchTargetHits, 30000);
@@ -334,6 +447,9 @@ export default function Dashboard({ signals, onAnalyzeViability }: DashboardProp
                         <div style={{ width: `${progressPercent}%`, height: '100%', background: progressBarColor, borderRadius: '2px', transition: 'width 0.4s ease' }}></div>
                       </div>
                     </div>
+
+                    {/* Candlestick chart preview */}
+                    <MiniCandlestickChart coin={s.coin} />
                   </div>
                 );
               })}

@@ -27,6 +27,8 @@ API_ID_STR = os.getenv("TELEGRAM_API_ID")
 API_HASH = os.getenv("TELEGRAM_API_HASH", "")
 PHONE = os.getenv("TELEGRAM_PHONE", "")
 CHANNEL_RAW = os.getenv("TELEGRAM_CHANNEL", "")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 
 # Normalize channel parameter and parse numeric Telegram ID if applicable
 CHANNEL = CHANNEL_RAW
@@ -44,6 +46,9 @@ if API_ID and API_HASH:
     # Save session file in the backend directory
     session_path = os.path.join(os.path.dirname(__file__), "telegram_session")
     telegram_client = TelegramClient(session_path, API_ID, API_HASH)
+
+VIABILITY_CACHE = {}
+ALERTED_COINS = {}
 
 # Dependency to get db session
 def get_db():
@@ -462,12 +467,62 @@ def clear_db(db: Session = Depends(get_db)):
     db.commit()
     return {"status": "database reset complete"}
 
-def compute_viability(coin: str, direction: Optional[str] = None, db: Session = None):
+def calculate_ema(prices: list, period: int) -> float:
+    if len(prices) < period:
+        return prices[-1] if prices else 0.0
+    k = 2 / (period + 1)
+    ema = sum(prices[:period]) / period
+    for p in prices[period:]:
+        ema = p * k + ema * (1 - k)
+    return ema
+
+def calculate_rsi(prices: list, period: int = 14) -> float:
+    if len(prices) < period + 1:
+        return 50.0
+    gains = []
+    losses = []
+    for i in range(1, len(prices)):
+        change = prices[i] - prices[i - 1]
+        if change > 0:
+            gains.append(change)
+            losses.append(0.0)
+        else:
+            gains.append(0.0)
+            losses.append(abs(change))
+            
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+    
+    for i in range(period, len(gains)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+        
+    if avg_loss == 0:
+        return 100.0
+    rs = avg_gain / avg_loss
+    return 100.0 - (100.0 / (1.0 + rs))
+
+def compute_viability(
+    coin: str, 
+    direction: Optional[str] = None, 
+    db: Session = None,
+    weights: Optional[dict] = None
+):
     # Dynamic database session management if not provided (important for thread safety)
     db_created = False
     if db is None:
         db = SessionLocal()
         db_created = True
+        
+    if weights is None:
+        weights = {
+            "sentiment": 0.15,
+            "momentum": 0.15,
+            "technical": 0.20,
+            "volume": 0.15,
+            "futures": 0.15,
+            "history": 0.20
+        }
         
     try:
         coin_clean = re.sub(r"[^\w]", "", coin).upper()
@@ -482,17 +537,56 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
         if not coin_clean:
             raise HTTPException(status_code=400, detail="Símbolo de moneda no válido")
 
+        # Check memory cache (valid for 5 minutes)
+        from datetime import datetime as dt_now, timedelta
+        direction_upper = direction.upper() if direction else "NEUTRAL"
+        cache_key = (coin_clean, direction_upper)
+        global VIABILITY_CACHE
+        if cache_key in VIABILITY_CACHE:
+            cache_entry = VIABILITY_CACHE[cache_key]
+            if dt_now.now() - cache_entry["timestamp"] < timedelta(minutes=5):
+                cached_res = cache_entry["result"].copy()
+                bd = cached_res["breakdown"]
+                # Recalculate weighted score dynamically with current weights
+                weighted_score = (
+                    (bd["sentiment"] * weights.get("sentiment", 0.15)) +
+                    (bd["momentum"] * weights.get("momentum", 0.15)) +
+                    (bd["technical"] * weights.get("technical", 0.20)) +
+                    (bd["volume"] * weights.get("volume", 0.15)) +
+                    (bd["futures"] * weights.get("futures", 0.15)) +
+                    (bd["history"] * weights.get("history", 0.20))
+                )
+                final_score = round(max(10.0, min(98.0, weighted_score)), 1)
+                cached_res["viability_score"] = final_score
+                
+                # Recalculate verdict and suggestions
+                if final_score >= 80.0:
+                    verdict = f"EXCELENTE VIABILIDAD ({final_score}%). Indicadores técnicos, tendencia de volumen y sentimiento alcista alineados. Alta probabilidad para abrir posición."
+                    sentiment_summary = "Altamente Alcista"
+                elif final_score >= 60.0:
+                    verdict = f"VIABLE / FAVORABLE ({final_score}%). Estructura técnica sana y tendencia favorable de mercado. Adecuado con gestión de riesgo normal."
+                    sentiment_summary = "Favorable"
+                elif final_score >= 40.0:
+                    verdict = f"PRECAUCIÓN / NEUTRAL ({final_score}%). Señales técnicas cruzadas o volatilidad incierta. Reduzca el apalancamiento."
+                    sentiment_summary = "Neutral"
+                else:
+                    verdict = f"RIESGO ELEVADO / EVITAR ({final_score}%). Contradicciones graves en la estructura de mercado."
+                    sentiment_summary = "Bajista / De Riesgo"
+                cached_res["verdict"] = verdict
+                cached_res["sentiment_summary"] = sentiment_summary
+                return cached_res
+
         # 1. Fetch Google News RSS feed
         news_items = []
         avg_sentiment = 0.0
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        }
+        
         try:
             query = f"{coin_clean} crypto news"
             encoded_query = urllib.parse.quote(query)
             url = f"https://news.google.com/rss/search?q={encoded_query}&hl=en-US&gl=US&ceid=US:en"
-            
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            }
             
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=8) as response:
@@ -549,15 +643,56 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
             avg_sentiment = total_score / scored_count if scored_count > 0 else 0.0
         except Exception as e:
             print(f"Error fetching news for {coin_clean}: {e}")
-            
+
+        # 1b. Refine sentiment using Gemini if API key is present
+        gemini_key = os.getenv("GEMINI_API_KEY")
+        gemini_summary = ""
+        if gemini_key and len(news_items) > 0:
+            try:
+                headlines_text = "\n".join([f"- {item['title']}" for item in news_items])
+                prompt = (
+                    f"Analiza el sentimiento del mercado para la criptomoneda {coin_clean} en base a estos titulares:\n"
+                    f"{headlines_text}\n\n"
+                    f"Responde ÚNICAMENTE con un objeto JSON válido, con exactamente estas dos claves:\n"
+                    f'- "sentiment_score": un número flotante entre -1.0 (muy bajista/bearish) y 1.0 (muy alcista/bullish)\n'
+                    f'- "sentiment_summary": un resumen muy breve en español (máximo 15 palabras) del sentimiento.\n'
+                    f"No incluyas formateo markdown ni bloques como ```json."
+                )
+                
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gemini_key}"
+                data = json.dumps({
+                    "contents": [{
+                        "parts": [{
+                            "text": prompt
+                        }]
+                    }]
+                }).encode("utf-8")
+                
+                req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+                with urllib.request.urlopen(req, timeout=10) as response:
+                    res_body = response.read().decode("utf-8")
+                    res_json = json.loads(res_body)
+                    text_resp = res_json["candidates"][0]["content"]["parts"][0]["text"].strip()
+                    
+                    if text_resp.startswith("```"):
+                        lines = text_resp.split("\n")
+                        if lines[0].startswith("```"):
+                            lines = lines[1:]
+                        if lines[-1].startswith("```"):
+                            lines = lines[:-1]
+                        text_resp = "\n".join(lines).strip()
+                        
+                    parsed_resp = json.loads(text_resp)
+                    avg_sentiment = float(parsed_resp.get("sentiment_score", avg_sentiment))
+                    gemini_summary = parsed_resp.get("sentiment_summary", "")
+            except Exception as ex:
+                print(f"Gemini API failed or key invalid: {ex}. Using default keyword analyzer.")
+
         # 2. Fetch Binance Ticker
         market_data = None
         try:
             symbol = f"{coin_clean}USDT"
             url = f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}"
-            headers = {
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            }
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=5) as response:
                 res_json = json.loads(response.read().decode())
@@ -572,6 +707,152 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
             }
         except Exception as e:
             print(f"Error fetching Binance for {coin_clean}: {e}")
+
+        # 2b. Fetch Binance Klines for Technical Indicators & Volume Spikes & Multi-Timeframe Checks
+        technical_data = {
+            "rsi": 50.0,
+            "ema_50": 0.0,
+            "ema_200": 0.0,
+            "volume_spike": False,
+            "current_volume": 0.0,
+            "avg_volume_24h": 0.0,
+            "trend": "NEUTRAL",
+            "tf_15m_rsi": 50.0,
+            "tf_15m_trend": "NEUTRAL",
+            "tf_4h_rsi": 50.0,
+            "tf_4h_trend": "NEUTRAL"
+        }
+        
+        btc_trend = "BULLISH"
+        
+        try:
+            symbol = f"{coin_clean}USDT"
+            
+            # Fetch 1h Klines (Main)
+            kline_url = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=1h&limit=100"
+            req = urllib.request.Request(kline_url, headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as response:
+                kline_json = json.loads(response.read().decode())
+            closes = [float(k[4]) for k in kline_json]
+            volumes = [float(k[5]) for k in kline_json]
+            
+            if len(closes) >= 50:
+                technical_data["rsi"] = round(calculate_rsi(closes, 14), 2)
+                technical_data["ema_50"] = round(calculate_ema(closes, 50), 4)
+                technical_data["ema_200"] = round(calculate_ema(closes, 200), 4)
+                
+                last_price = closes[-1]
+                if last_price > technical_data["ema_50"] and last_price > technical_data["ema_200"]:
+                    technical_data["trend"] = "BULLISH"
+                elif last_price < technical_data["ema_50"] and last_price < technical_data["ema_200"]:
+                    technical_data["trend"] = "BEARISH"
+                
+                if len(volumes) >= 25:
+                    current_vol = volumes[-1]
+                    avg_vol = sum(volumes[-25:-1]) / 24
+                    technical_data["current_volume"] = round(current_vol, 2)
+                    technical_data["avg_volume_24h"] = round(avg_vol, 2)
+                    if current_vol > 2.0 * avg_vol:
+                        technical_data["volume_spike"] = True
+                        
+            # Fetch 15m Klines
+            try:
+                url_15m = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=15m&limit=55"
+                req_15m = urllib.request.Request(url_15m, headers=headers)
+                with urllib.request.urlopen(req_15m, timeout=5) as response:
+                    json_15m = json.loads(response.read().decode())
+                closes_15m = [float(k[4]) for k in json_15m]
+                if len(closes_15m) >= 50:
+                    technical_data["tf_15m_rsi"] = round(calculate_rsi(closes_15m, 14), 2)
+                    ema_50_15m = calculate_ema(closes_15m, 50)
+                    technical_data["tf_15m_trend"] = "BULLISH" if closes_15m[-1] > ema_50_15m else "BEARISH"
+            except Exception as e_15m:
+                print(f"Error fetching 15m Klines for {coin_clean}: {e_15m}")
+
+            # Fetch 4h Klines
+            try:
+                url_4h = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=4h&limit=55"
+                req_4h = urllib.request.Request(url_4h, headers=headers)
+                with urllib.request.urlopen(req_4h, timeout=5) as response:
+                    json_4h = json.loads(response.read().decode())
+                closes_4h = [float(k[4]) for k in json_4h]
+                if len(closes_4h) >= 50:
+                    technical_data["tf_4h_rsi"] = round(calculate_rsi(closes_4h, 14), 2)
+                    ema_50_4h = calculate_ema(closes_4h, 50)
+                    technical_data["tf_4h_trend"] = "BULLISH" if closes_4h[-1] > ema_50_4h else "BEARISH"
+            except Exception as e_4h:
+                print(f"Error fetching 4h Klines for {coin_clean}: {e_4h}")
+                
+            # Fetch BTCUSDT 1h trend for correlation check (if analyzed coin is not BTC)
+            if coin_clean != "BTC":
+                try:
+                    btc_url = "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=55"
+                    req_btc = urllib.request.Request(btc_url, headers=headers)
+                    with urllib.request.urlopen(req_btc, timeout=5) as response:
+                        btc_json = json.loads(response.read().decode())
+                    btc_closes = [float(k[4]) for k in btc_json]
+                    if len(btc_closes) >= 50:
+                        btc_ema = calculate_ema(btc_closes, 50)
+                        btc_trend = "BULLISH" if btc_closes[-1] > btc_ema else "BEARISH"
+                except Exception as e_btc:
+                    print(f"Error checking BTC macro trend: {e_btc}")
+                    
+        except Exception as e:
+            print(f"Error fetching Klines for {coin_clean}: {e}")
+
+        # 2c. Fetch Binance Futures Funding, Long/Short Ratio & Open Interest
+        futures_data = {
+            "funding_rate": 0.0,
+            "long_short_ratio": 1.0,
+            "sentiment": "NEUTRAL",
+            "open_interest_change_1h": 0.0,
+            "whale_activity": "NORMAL"
+        }
+        try:
+            symbol = f"{coin_clean}USDT"
+            # Funding Rate
+            funding_url = f"https://fapi.binance.com/fapi/v1/premiumIndex?symbol={symbol}"
+            req_f = urllib.request.Request(funding_url, headers=headers)
+            with urllib.request.urlopen(req_f, timeout=5) as response:
+                funding_json = json.loads(response.read().decode())
+                futures_data["funding_rate"] = float(funding_json.get("lastFundingRate", 0.0))
+            
+            # Long/Short Ratio
+            ls_url = f"https://fapi.binance.com/futures/data/globalLongShortAccountRatio?symbol={symbol}&period=1h&limit=1"
+            req_ls = urllib.request.Request(ls_url, headers=headers)
+            with urllib.request.urlopen(req_ls, timeout=5) as response:
+                ls_json = json.loads(response.read().decode())
+                if ls_json:
+                    futures_data["long_short_ratio"] = float(ls_json[0].get("longShortRatio", 1.0))
+                    
+            if futures_data["long_short_ratio"] > 1.2:
+                futures_data["sentiment"] = "BULLISH"
+            elif futures_data["long_short_ratio"] < 0.8:
+                futures_data["sentiment"] = "BEARISH"
+                
+            # Open Interest 1h check
+            try:
+                oi_url = f"https://fapi.binance.com/futures/data/openInterestHist?symbol={symbol}&period=5m&limit=12"
+                req_oi = urllib.request.Request(oi_url, headers=headers)
+                with urllib.request.urlopen(req_oi, timeout=5) as response:
+                    oi_json = json.loads(response.read().decode())
+                if oi_json and len(oi_json) >= 2:
+                    oi_start = float(oi_json[0].get("sumOpenInterest", 0.0))
+                    oi_end = float(oi_json[-1].get("sumOpenInterest", 0.0))
+                    if oi_start > 0:
+                        futures_data["open_interest_change_1h"] = round(((oi_end - oi_start) / oi_start) * 100, 2)
+                        
+                    price_change = market_data.get("price_change_percent", 0.0) if market_data else 0.0
+                    oi_chg = futures_data["open_interest_change_1h"]
+                    if oi_chg > 1.5:
+                        futures_data["whale_activity"] = "ACCUMULATION" if price_change >= 0 else "DISTRIBUTION"
+                    elif oi_chg < -2.0:
+                        futures_data["whale_activity"] = "LIQUIDATION_SQUEEZE"
+            except Exception as e_oi:
+                pass
+                
+        except Exception as e:
+            print(f"Error fetching Futures data for {coin_clean}: {e}")
             
         # 3. Calculate metrics & viability score
         sentiment_pct = round((avg_sentiment + 1.0) * 50.0, 1) # Maps [-1, +1] to [0, 100]
@@ -625,37 +906,132 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
             elif direction_upper == "SHORT" and avg_sentiment > 0.1:
                 align_score = max(0.0, align_score - 10.0)
                 
+        # 3b. Technical Indicators Score calculation (0 to 100)
+        tech_score = 50.0
+        if direction_upper in ["LONG", "SHORT"]:
+            if technical_data["trend"] == "BULLISH" and direction_upper == "LONG":
+                tech_score = 80.0
+            elif technical_data["trend"] == "BEARISH" and direction_upper == "SHORT":
+                tech_score = 80.0
+            elif technical_data["trend"] == "BULLISH" and direction_upper == "SHORT":
+                tech_score = 25.0
+            elif technical_data["trend"] == "BEARISH" and direction_upper == "LONG":
+                tech_score = 25.0
+                
+            # RSI overbought/oversold limits check
+            rsi = technical_data["rsi"]
+            if direction_upper == "LONG" and rsi > 70:
+                tech_score = max(10.0, tech_score - 20.0) # Squeeze/correction risk
+            elif direction_upper == "SHORT" and rsi < 30:
+                tech_score = max(10.0, tech_score - 20.0) # Squeeze/bounce risk
+            elif direction_upper == "LONG" and rsi < 40:
+                tech_score = min(100.0, tech_score + 10.0) # Bounce room
+            elif direction_upper == "SHORT" and rsi > 60:
+                tech_score = min(100.0, tech_score + 10.0) # Reject room
+                
+            # Multi-Timeframe alignments check (15m & 4h)
+            if direction_upper == "LONG":
+                if technical_data["tf_15m_trend"] == "BULLISH" and technical_data["tf_4h_trend"] == "BULLISH":
+                    tech_score = min(100.0, tech_score + 15.0)
+                elif technical_data["tf_4h_trend"] == "BEARISH":
+                    tech_score = max(10.0, tech_score - 15.0)
+            elif direction_upper == "SHORT":
+                if technical_data["tf_15m_trend"] == "BEARISH" and technical_data["tf_4h_trend"] == "BEARISH":
+                    tech_score = min(100.0, tech_score + 15.0)
+                elif technical_data["tf_4h_trend"] == "BULLISH":
+                    tech_score = max(10.0, tech_score - 15.0)
+
+        # 3c. Volume Spike Score calculation
+        vol_score = 50.0
+        if direction_upper in ["LONG", "SHORT"]:
+            if technical_data["volume_spike"]:
+                # If momentum matches direction, volume spike validates the break
+                if (direction_upper == "LONG" and price_change_pct > 0.5) or (direction_upper == "SHORT" and price_change_pct < -0.5):
+                    vol_score = 85.0
+                else:
+                    # volume spike on counter trend is risky
+                    vol_score = 30.0
+            else:
+                vol_score = 50.0
+
+        # 3d. Futures Score calculation (Funding & Long/Short & Open Interest Whale activity)
+        futures_score = 50.0
+        if direction_upper in ["LONG", "SHORT"]:
+            ls = futures_data["long_short_ratio"]
+            if direction_upper == "LONG" and ls > 1.2:
+                futures_score += 15.0
+            elif direction_upper == "SHORT" and ls < 0.8:
+                futures_score += 15.0
+            elif direction_upper == "LONG" and ls < 0.8:
+                futures_score -= 15.0
+            elif direction_upper == "SHORT" and ls > 1.2:
+                futures_score -= 15.0
+                
+            fr = futures_data["funding_rate"]
+            if direction_upper == "LONG" and fr > 0.0008:
+                futures_score -= 15.0 # high longs funding cost
+            elif direction_upper == "SHORT" and fr < -0.0008:
+                futures_score -= 15.0 # high shorts funding cost
+                
+            # Whale Activity (Open Interest) adjustments
+            whale_act = futures_data.get("whale_activity", "NORMAL")
+            if whale_act == "ACCUMULATION":
+                if direction_upper == "LONG":
+                    futures_score += 15.0
+                else:
+                    futures_score -= 15.0
+            elif whale_act == "DISTRIBUTION":
+                if direction_upper == "SHORT":
+                    futures_score += 15.0
+                else:
+                    futures_score -= 15.0
+            elif whale_act == "LIQUIDATION_SQUEEZE":
+                futures_score -= 10.0
+                
+            futures_score = max(0.0, min(100.0, futures_score))
+
         # Combine scores with weights:
-        # Sentiment (30%), Market Momentum (30%), Alignment (25%), Local History (15%)
         weighted_score = (
-            (sentiment_pct * 0.3) +
-            (momentum_score * 0.3) +
-            (align_score * 0.25) +
-            (history_score * 0.15)
+            (sentiment_pct * weights.get("sentiment", 0.15)) +
+            (momentum_score * weights.get("momentum", 0.15)) +
+            (tech_score * weights.get("technical", 0.20)) +
+            (vol_score * weights.get("volume", 0.15)) +
+            (futures_score * weights.get("futures", 0.15)) +
+            (history_score * weights.get("history", 0.20))
         )
         
+        # Apply Bitcoin Dominance/Trend Macro Correlation Filter
+        if coin_clean != "BTC" and direction_upper in ["LONG", "SHORT"]:
+            if btc_trend == "BEARISH":
+                weighted_score -= 10.0 # penalty
+            elif btc_trend == "BULLISH":
+                weighted_score += 5.0 # boost
+
         # Cap final score between 10.0% and 98.0%
         final_score = round(max(10.0, min(98.0, weighted_score)), 1)
         
         # Verdict text in Spanish
         if final_score >= 80.0:
-            verdict = f"EXCELENTE VIABILIDAD ({final_score}%). El análisis de noticias es mayoritariamente alcista y la tendencia de mercado en Binance acompaña firmemente la dirección. Gran oportunidad para seguir la predicción."
+            verdict = f"EXCELENTE VIABILIDAD ({final_score}%). Indicadores técnicos, tendencia de volumen y sentimiento alcista alineados. Alta probabilidad para abrir posición."
             sentiment_summary = "Altamente Alcista"
         elif final_score >= 60.0:
-            verdict = f"VIABLE / FAVORABLE ({final_score}%). Condiciones generales de mercado y sentimiento de noticias positivos. Es un buen momento para seguir la señal, con gestión de riesgo estándar."
+            verdict = f"VIABLE / FAVORABLE ({final_score}%). Estructura técnica sana y tendencia favorable de mercado. Adecuado con gestión de riesgo normal."
             sentiment_summary = "Favorable"
         elif final_score >= 40.0:
-            verdict = f"PRECAUCIÓN / NEUTRAL ({final_score}%). Señales encontradas. El sentimiento de noticias o la tendencia de mercado muestran contradicciones menores. Se aconseja reducir apalancamiento (leverage) o esperar confirmación."
+            verdict = f"PRECAUCIÓN / NEUTRAL ({final_score}%). Señales técnicas cruzadas o volatilidad incierta. Reduzca el apalancamiento."
             sentiment_summary = "Neutral"
         else:
-            verdict = f"RIESGO ELEVADO / EVITAR ({final_score}%). Fuertes discrepancias entre la predicción de Telegram y la tendencia actual de Binance o noticias negativas sobre {coin_clean}. Se sugiere abstenerse de entrar."
+            verdict = f"RIESGO ELEVADO / EVITAR ({final_score}%). Contradicciones graves en la estructura de mercado (tendencia contraria o sobrecompra/sobreventa)."
             sentiment_summary = "Bajista / De Riesgo"
+
+        if gemini_summary:
+            verdict += f" (Noticias: {gemini_summary})"
 
         # Actionable suggestions in Spanish
         suggestions = []
         if final_score >= 80.0:
             suggestions = [
-                "Ejecutar posición con apalancamiento estándar del canal (ej. 10x-20x)",
+                "Ejecutar posición con apalancamiento estándar (ej. 10x-20x)",
                 "Asegurar compras escalonadas cerca del precio de entrada sugerido",
                 "Monitorear los targets 1 y 2 para asegurar ganancias parciales rápidas"
             ]
@@ -677,6 +1053,10 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
                 "Si decide operar, use un tamaño de posición mínimo (menos del 1% del capital)",
                 "Establecer un Stop Loss extremadamente ajustado para salida inmediata"
             ]
+
+        # Volume spike warning
+        if technical_data["volume_spike"]:
+            suggestions.append("ALERTA DE VOLUMEN: Se detecta un incremento drástico en el volumen de operaciones (Spike > 2x). El movimiento tendrá alta aceleración.")
 
         # Extreme volatility warning
         if market_data and abs(market_data["price_change_percent"]) > 8.0:
@@ -700,15 +1080,12 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
             high = market_data["high"]
             low = market_data["low"]
             
-            # Calculate daily volatility index (default to 4% if range is zero)
             daily_range_pct = ((high - low) / last_price) * 100 if last_price > 0 else 4.0
             if daily_range_pct <= 0:
                 daily_range_pct = 4.0
                 
-            # Volatility multiplier (relative to a 4% average daily range)
             vol_multiplier = max(0.5, min(2.5, daily_range_pct / 4.0))
             
-            # Determine active prediction direction (default to LONG if neutral and no clear sign)
             pred_direction = direction_upper
             if not pred_direction or pred_direction == "NEUTRAL":
                 pred_direction = "LONG" if (price_change_pct >= 0 or avg_sentiment >= 0) else "SHORT"
@@ -740,7 +1117,6 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
                     f"Objetivos ajustados a la volatilidad de Binance ({daily_range_pct:.1f}%)."
                 )
             
-            # Calculate estimated validity window based on volatility
             if vol_multiplier >= 1.8:
                 validity_mins = 30
                 validity_desc = "Volatilidad extrema. Recomendación válida por un período muy corto (~30 min). Gestione el riesgo estrictamente."
@@ -768,7 +1144,7 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
                 "validity_desc": validity_desc
             }
 
-        return {
+        result = {
             "coin": coin_clean,
             "direction": direction_upper or "NEUTRAL",
             "viability_score": final_score,
@@ -776,22 +1152,56 @@ def compute_viability(coin: str, direction: Optional[str] = None, db: Session = 
             "sentiment_summary": sentiment_summary,
             "news": news_items,
             "market_data": market_data,
+            "technical_data": technical_data,
+            "futures_data": futures_data,
+            "btc_correlation": {
+                "btc_trend": btc_trend,
+                "aligned": (direction_upper == "LONG" and btc_trend == "BULLISH") or (direction_upper == "SHORT" and btc_trend == "BEARISH") if direction_upper in ["LONG", "SHORT"] else True
+            },
             "breakdown": {
                 "sentiment": round(sentiment_pct, 1),
                 "momentum": round(momentum_score, 1),
-                "alignment": round(align_score, 1),
-                "history": round(history_score, 1)
+                "technical": round(tech_score, 1),
+                "volume": round(vol_score, 1),
+                "futures": round(futures_score, 1),
+                "history": round(history_score, 1),
+                "alignment": round(align_score, 1)
             },
             "recommendations": suggestions,
             "prediction": prediction
         }
+        VIABILITY_CACHE[cache_key] = {
+            "timestamp": dt_now.now(),
+            "result": result
+        }
+        return result
     finally:
         if db_created:
             db.close()
 
 @app.get("/api/viability")
-def get_viability(coin: str, direction: Optional[str] = None, db: Session = Depends(get_db)):
-    return compute_viability(coin, direction, db)
+def get_viability(
+    coin: str, 
+    direction: Optional[str] = None, 
+    w_sentiment: Optional[float] = None,
+    w_momentum: Optional[float] = None,
+    w_technical: Optional[float] = None,
+    w_volume: Optional[float] = None,
+    w_futures: Optional[float] = None,
+    w_history: Optional[float] = None,
+    db: Session = Depends(get_db)
+):
+    weights = None
+    if any(w is not None for w in [w_sentiment, w_momentum, w_technical, w_volume, w_futures, w_history]):
+        weights = {
+            "sentiment": w_sentiment if w_sentiment is not None else 0.15,
+            "momentum": w_momentum if w_momentum is not None else 0.15,
+            "technical": w_technical if w_technical is not None else 0.20,
+            "volume": w_volume if w_volume is not None else 0.15,
+            "futures": w_futures if w_futures is not None else 0.15,
+            "history": w_history if w_history is not None else 0.20
+        }
+    return compute_viability(coin, direction, db, weights)
 
 @app.get("/api/scan")
 async def scan_market(db: Session = Depends(get_db)):
@@ -843,6 +1253,73 @@ async def scan_market(db: Session = Depends(get_db)):
     # Sort opportunities by viability score descending
     sorted_opps = sorted(opportunities.values(), key=lambda x: x["viability_score"], reverse=True)
     
+    # Send Telegram Bot alerts if viability_score >= 80 and Bot credentials are set
+    global ALERTED_COINS
+    from datetime import datetime as dt_now, timedelta
+    
+    if TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID:
+        for opp in sorted_opps:
+            score = opp["viability_score"]
+            coin_name = opp["coin"]
+            direction = opp["direction"]
+            
+            if score >= 80.0:
+                cache_key = (coin_name, direction)
+                now = dt_now.now()
+                should_alert = True
+                if cache_key in ALERTED_COINS:
+                    last_alert_time = ALERTED_COINS[cache_key]
+                    if now - last_alert_time < timedelta(hours=4):
+                        should_alert = False
+                        
+                if should_alert:
+                    ALERTED_COINS[cache_key] = now
+                    
+                    price = opp["market_data"]["last_price"] if opp["market_data"] else 0.0
+                    change = opp["market_data"]["price_change_percent"] if opp["market_data"] else 0.0
+                    pred = opp["prediction"] if opp.get("prediction") else {}
+                    
+                    emoji = "🟢 LONG" if direction == "LONG" else "🔴 SHORT"
+                    
+                    msg = (
+                        f"🚨 *ALERTA DE SEÑAL CRYPTO DE ALTA VIABILIDAD* 🚨\n\n"
+                        f"🪙 *Activo:* #{coin_name}USDT\n"
+                        f"📈 *Sentido:* {emoji}\n"
+                        f"🔥 *Viabilidad:* `{score}%` — {opp['verdict']}\n"
+                        f"💵 *Precio Actual:* `{price:.4f} USDT` ({'+' if change >= 0 else ''}{change:.2f}% 24h)\n\n"
+                    )
+                    
+                    if pred:
+                        msg += (
+                            f"📍 *Niveles de Operación:* \n"
+                            f"   • *Entrada:* `{pred.get('entry_min', 0.0)}` - `{pred.get('entry_max', 0.0)}` USDT\n"
+                            f"   • *TP1:* `{pred.get('tp1', 0.0)}` (Conservador)\n"
+                            f"   • *TP2:* `{pred.get('tp2', 0.0)}` (Medio)\n"
+                            f"   • *TP3:* `{pred.get('tp3', 0.0)}` (Extendido)\n"
+                            f"   • *Stop Loss:* `{pred.get('sl', 0.0)}` USDT\n\n"
+                        )
+                    
+                    msg += "⚠️ _Recuerde gestionar su riesgo adecuadamente y usar apalancamiento moderado._"
+                    
+                    try:
+                        url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
+                        post_data = json.dumps({
+                            "chat_id": TELEGRAM_CHAT_ID,
+                            "text": msg,
+                            "parse_mode": "Markdown"
+                        }).encode("utf-8")
+                        
+                        req_alert = urllib.request.Request(
+                            url, 
+                            data=post_data, 
+                            headers={"Content-Type": "application/json"}
+                        )
+                        with urllib.request.urlopen(req_alert, timeout=5) as resp:
+                            resp.read()
+                        print(f"[BOT ALERT] Telegram alert sent for {coin_name} {direction} (Score: {score}%)")
+                    except Exception as e_bot:
+                        print(f"Error sending Telegram Bot Alert for {coin_name}: {e_bot}")
+                        
     return [{
         "coin": opp["coin"],
         "direction": opp["direction"],
@@ -853,6 +1330,137 @@ async def scan_market(db: Session = Depends(get_db)):
         "verdict": opp["verdict"],
         "validity_mins": opp["prediction"]["validity_mins"] if (opp.get("prediction") and opp["prediction"]) else 120
     } for opp in sorted_opps]
+
+@app.get("/api/backtest-optimize")
+async def backtest_optimize(db: Session = Depends(get_db)):
+    import random
+    # 1. Fetch closed signals from DB, limit to the 15 most recent to avoid API rate limits
+    closed_signals = db.query(Signal).filter(
+        Signal.status.in_(["CLOSED_PROFIT", "CLOSED_LOSS"])
+    ).order_by(Signal.date.desc()).limit(15).all()
+    
+    if len(closed_signals) < 3:
+        return {
+            "status": "error",
+            "message": f"No hay suficientes señales cerradas en la base de datos (mínimo 3, tienes {len(closed_signals)}).",
+            "optimal_weights": {
+                "sentiment": 0.15,
+                "momentum": 0.15,
+                "technical": 0.20,
+                "volume": 0.15,
+                "futures": 0.15,
+                "history": 0.20
+            },
+            "accuracy_percent": 0.0,
+            "signals_evaluated": len(closed_signals)
+        }
+        
+    # 2. Extract features/breakdown for unique (coin, direction) combinations in parallel threads
+    unique_keys = list(set((sig.coin, sig.direction) for sig in closed_signals))
+    tasks = []
+    for coin_name, dir_name in unique_keys:
+        tasks.append(asyncio.to_thread(compute_viability, coin_name, dir_name, None))
+        
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    
+    cache = {}
+    for idx, key in enumerate(unique_keys):
+        res = results[idx]
+        if not isinstance(res, Exception) and res and "breakdown" in res:
+            cache[key] = res["breakdown"]
+            
+    data_points = []
+    for sig in closed_signals:
+        key = (sig.coin, sig.direction)
+        if key in cache:
+            data_points.append({
+                "is_win": sig.status == "CLOSED_PROFIT",
+                "breakdown": cache[key]
+            })
+            
+    if len(data_points) < 2:
+        return {
+            "status": "error",
+            "message": "No se pudieron obtener suficientes métricas válidas para las señales cerradas.",
+            "optimal_weights": {
+                "sentiment": 0.15,
+                "momentum": 0.15,
+                "technical": 0.20,
+                "volume": 0.15,
+                "futures": 0.15,
+                "history": 0.20
+            },
+            "accuracy_percent": 0.0,
+            "signals_evaluated": len(data_points)
+        }
+
+    # 3. Generate candidate weight combinations
+    # Since we have 6 categories, let's generate random combinations that sum to 1.0
+    rng = random.Random(42)
+    best_weights = None
+    best_score = -999.0
+    best_accuracy = 0.0
+    
+    candidates = []
+    # Always include current default weights
+    candidates.append([0.15, 0.15, 0.20, 0.15, 0.15, 0.20])
+    
+    for _ in range(1000):
+        parts = [rng.randint(1, 100) for _ in range(6)]
+        total = sum(parts)
+        w = [round(p / total, 2) for p in parts]
+        diff = round(1.0 - sum(w), 2)
+        w[-1] = round(w[-1] + diff, 2)
+        candidates.append(w)
+        
+    # 4. Evaluate each candidate
+    keys = ["sentiment", "momentum", "technical", "volume", "futures", "history"]
+    for w in candidates:
+        weights_dict = {keys[i]: w[i] for i in range(6)}
+        
+        tp, tn, fp, fn = 0, 0, 0, 0
+        win_scores = []
+        loss_scores = []
+        
+        for dp in data_points:
+            bd = dp["breakdown"]
+            score = sum(bd[k] * weights_dict[k] for k in keys)
+            
+            is_trade = score >= 60.0
+            if dp["is_win"]:
+                win_scores.append(score)
+                if is_trade:
+                    tp += 1
+                else:
+                    fn += 1
+            else:
+                loss_scores.append(score)
+                if is_trade:
+                    fp += 1
+                else:
+                    tn += 1
+                    
+        total = len(data_points)
+        accuracy = (tp + tn) / total if total > 0 else 0.0
+        
+        avg_win = sum(win_scores) / len(win_scores) if win_scores else 0.0
+        avg_loss = sum(loss_scores) / len(loss_scores) if loss_scores else 0.0
+        separation = avg_win - avg_loss
+        
+        combination_score = accuracy * 1000.0 + separation
+        
+        if combination_score > best_score:
+            best_score = combination_score
+            best_accuracy = accuracy
+            best_weights = weights_dict
+            
+    return {
+        "status": "success",
+        "optimal_weights": best_weights,
+        "accuracy_percent": round(best_accuracy * 100, 1),
+        "signals_evaluated": len(data_points),
+        "message": f"Optimización completada con éxito. Evaluadas {len(data_points)} señales cerradas."
+    }
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
