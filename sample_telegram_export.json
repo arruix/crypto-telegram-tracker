@@ -1,0 +1,91 @@
+{
+  "name": "Crypto VIP Club",
+  "type": "public_channel",
+  "id": 198273645,
+  "messages": [
+    {
+      "id": 1001,
+      "type": "message",
+      "date": "2026-07-01T06:09:00",
+      "text": "🟢 Long\nName: VVV/USDT\nMargin mode: Cross (20X)\n\n↩️ Entry price(USDT):\n13.689\n\nTargets(USDT):\n1) 13.826\n2) 13.963\n3) 14.1\n4) 14.237\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1002,
+      "type": "message",
+      "date": "2026-07-01T06:10:00",
+      "text": "🟢 Long\nName: APEX/USDT\nMargin mode: Cross (25X)\n\n↩️ Entry price(USDT):\n0.2924\n\nTargets(USDT):\n1) 0.2953\n2) 0.2982\n3) 0.3012\n4) 0.3041\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1003,
+      "type": "message",
+      "date": "2026-07-01T08:21:00",
+      "text": "🔴 Short\nName: BASED/USDT\nMargin mode: Cross (25X)\n\n↩️ Entry price(USDT):\n0.10375\n\nTargets(USDT):\n1) 0.10271\n2) 0.10168\n3) 0.10064\n4) 0.0996\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1004,
+      "type": "message",
+      "date": "2026-07-01T08:22:00",
+      "text": "🔴 Short\nName: H/USDT\nMargin mode: Cross (12.5X)\n\n↩️ Entry price(USDT):\n0.092\n\nTargets(USDT):\n1) 0.091\n2) 0.090\n3) 0.088\n4) 0.085\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1005,
+      "type": "message",
+      "date": "2026-07-01T08:25:00",
+      "text": "VIP Club\n🔴 Short Name: BASED/USDT Margin mode: Cross (25X) ↩️ Entry p...\n💸 BASED/USDT\n✅ Target #1 Done\nCurrent profit: 25%"
+    },
+    {
+      "id": 1006,
+      "type": "message",
+      "date": "2026-07-01T08:27:00",
+      "text": "VIP Club\n🔴 Short Name: H/USDT Margin mode: Cross (12.5X) ↩️ Entry pric...\n💸 H/USDT\n✅ Target #1 Done\nCurrent profit: 12.5%"
+    },
+    {
+      "id": 1007,
+      "type": "message",
+      "date": "2026-07-01T08:28:00",
+      "text": "VIP Club\n🔴 Short Name: H/USDT Margin mode: Cross (12.5X) ↩️ Entry pric...\n💸 H/USDT\n✅ Target #2 Done\nCurrent profit: 25.0%"
+    },
+    {
+      "id": 1008,
+      "type": "message",
+      "date": "2026-07-02T07:15:00",
+      "text": "🟢 Long\nName: GALA/USDT\nMargin mode: Cross (50X)\n\n↩️ Entry price(USDT):\n0.045\n\nTargets(USDT):\n1) 0.0455\n2) 0.046\n3) 0.047\n4) 0.048\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1009,
+      "type": "message",
+      "date": "2026-07-02T07:16:00",
+      "text": "🟢 Long\nName: SOL/USDT\nMargin mode: Cross (100X)\n\n↩️ Entry price(USDT):\n74.620\n\nTargets(USDT):\n1) 75.5\n2) 76.8\n3) 78.5\n4) 80.0\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1010,
+      "type": "message",
+      "date": "2026-07-02T07:17:00",
+      "text": "🟢 Long\nName: GIGA/USDT\nMargin mode: Cross (20X)\n\n↩️ Entry price(USDT):\n0.015\n\nTargets(USDT):\n1) 0.0152\n2) 0.0155\n3) 0.016\n4) 0.017\n5) 🔝 unlimited"
+    },
+    {
+      "id": 1011,
+      "type": "message",
+      "date": "2026-07-02T07:52:00",
+      "text": "VIP Club\n🟢 Long Name: GALA/USDT Margin mode: Cross (50X) ↩️ Entry pri...\n💸 GALA/USDT\n✅ Target #1 Done\nCurrent profit: 50%"
+    },
+    {
+      "id": 1012,
+      "type": "message",
+      "date": "2026-07-02T07:53:00",
+      "text": "VIP Club\n🟢 Long Name: SOL/USDT Margin mode: Cross (100X) ↩️ Entry pri...\n💸 SOL/USDT\n✅ Target #2 Done\nCurrent profit: 200%"
+    },
+    {
+      "id": 1013,
+      "type": "message",
+      "date": "2026-07-02T07:55:00",
+      "text": "VIP Club\n🟢 Long Name: GIGA/USDT Margin mode: Cross (20X) ↩️ Entry pri...\n💸 GIGA/USDT\n✅ Target #3 Done\nCurrent profit: 60%"
+    },
+    {
+      "id": 1014,
+      "type": "message",
+      "date": "2026-07-02T09:00:00",
+      "text": "❌ VVV/USDT Stop Loss Hit"
+    }
+  ]
+}
