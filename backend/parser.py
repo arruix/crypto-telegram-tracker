@@ -8,6 +8,20 @@ def normalize_coin(coin: str) -> str:
     cleaned = cleaned.replace("-", "/").replace("_", "/")
     return cleaned
 
+def is_stop_loss_update(text: str) -> bool:
+    """Detecta cierres/avisos de Stop Loss sin falsos positivos con monedas como SLX."""
+    if not text:
+        return False
+    if "❌" in text:
+        return True
+    if re.search(r"\bStop\s*Loss\b", text, re.IGNORECASE):
+        return True
+    if re.search(r"\bSL\s*(?:Hit|Reached|Done|Triggered|Closed)\b", text, re.IGNORECASE):
+        return True
+    if re.search(r"\bSL\s*[:\-]\s*[\d.]", text, re.IGNORECASE):
+        return True
+    return False
+
 def parse_signal_text(text: str) -> dict:
     """
     Returns a dictionary of parsed fields if it matches a signal format, else None.
@@ -51,11 +65,14 @@ def parse_signal_text(text: str) -> dict:
             else:
                 return None  # No coin name found
 
-    # 3. Leverage
+    # 3. Leverage (supports decimals like 12.5X; ignores coin names like 1000XEC)
     leverage = "20X"
-    leverage_match = re.search(r"Margin mode:.*\((\d+)X\)", text, re.IGNORECASE) or \
-                     re.search(r"\((\d+)X\)", text, re.IGNORECASE) or \
-                     re.search(r"(\d+)\s*X", text, re.IGNORECASE)
+    leverage_match = (
+        re.search(r"Margin\s+mode:.*?\((\d+(?:\.\d+)?)\s*X\)", text, re.IGNORECASE)
+        or re.search(r"\((\d+(?:\.\d+)?)\s*X\)", text, re.IGNORECASE)
+        or re.search(r"(?:Leverage|Lev)[:\s]+(\d+(?:\.\d+)?)\s*X(?![A-Za-z0-9])", text, re.IGNORECASE)
+        or re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s*X(?![A-Za-z0-9])", text, re.IGNORECASE)
+    )
     if leverage_match:
         leverage = leverage_match.group(1) + "X"
 
@@ -124,9 +141,7 @@ def parse_update_text(text: str) -> dict:
     """
     is_target_hit = "Target #" in text and ("Done" in text or "Hit" in text)
     is_profit_msg = "Current profit:" in text or "ROI" in text or "%" in text
-    is_stop_loss_hit = re.search(r"Stop\s*Loss", text, re.IGNORECASE) or \
-                       re.search(r"SL\s*(?:Hit|Reached|Done)", text, re.IGNORECASE) or \
-                       "❌" in text
+    is_stop_loss_hit = is_stop_loss_update(text)
 
     if not is_target_hit and not is_profit_msg and not is_stop_loss_hit:
         return None

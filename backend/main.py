@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from dotenv import load_dotenv
 
 from database import init_db, SessionLocal, Signal, Update
-from parser import parse_signal_text, parse_update_text, extract_square_mentions
+from parser import parse_signal_text, parse_update_text, extract_square_mentions, is_stop_loss_update
 
 # Load environment configuration
 load_dotenv()
@@ -56,9 +56,11 @@ if CHANNEL_RAW:
 
 API_ID = int(API_ID_STR) if (API_ID_STR and API_ID_STR.isdigit()) else 0
 
-# Set up Telethon Client if credentials are provided
+TELEGRAM_ENABLED = os.getenv("TELEGRAM_ENABLED", "false").strip().lower() in ("1", "true", "yes", "on")
+
+# Set up Telethon Client only when explicitly enabled and credentials are provided
 telegram_client = None
-if API_ID and API_HASH:
+if TELEGRAM_ENABLED and API_ID and API_HASH:
     from telethon import TelegramClient, events
     # Save session file in the backend directory
     session_path = os.path.join(os.path.dirname(__file__), "telegram_session")
@@ -229,7 +231,7 @@ def calculate_success_probability(coin: str, direction: str, leverage: str, db: 
     # 2. Leverage modifier (high leverage = higher volatility = lower safety rate)
     lev_val = 20
     try:
-        lev_val = int(re.sub(r"[^\d]", "", leverage))
+        lev_val = float(re.sub(r"[^\d.]", "", leverage))
     except:
         pass
         
@@ -333,7 +335,7 @@ async def process_incoming_telegram_message(message, db_session: Session):
 
             if active_sig:
                 # Check for stop loss triggers
-                is_sl = "Stop Loss" in raw_text or "SL" in raw_text or "❌" in raw_text
+                is_sl = is_stop_loss_update(raw_text)
                 if is_sl:
                     active_sig.status = "CLOSED_LOSS"
                     active_sig.max_profit_percent = parsed_upd["profit_percent"] if parsed_upd["profit_percent"] is not None else -100.0
@@ -383,6 +385,8 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             print(f"Telethon client fail to launch: {e}")
             print("Server starting in database-only mode.")
+    elif not TELEGRAM_ENABLED:
+        print("Telegram ingestion disabled (TELEGRAM_ENABLED=false). Running in database-only mode.")
     else:
         print("Telegram API credentials missing. Running in database-only mode. Populate .env file to enable streaming.")
     
@@ -510,6 +514,13 @@ def delete_signal(signal_id: str, db: Session = Depends(get_db), _auth=Depends(r
 
 @app.post("/api/sync")
 async def sync_history(limit: int = 300, db: Session = Depends(get_db)):
+    if not TELEGRAM_ENABLED:
+        return {
+            "status": "disabled",
+            "message": "La sincronización con Telegram está desactivada (TELEGRAM_ENABLED=false). El historial local sigue disponible en modo lectura.",
+            "signals_imported": 0,
+            "updates_imported": 0,
+        }
     if not telegram_client:
         raise HTTPException(
             status_code=400, 
