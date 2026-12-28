@@ -18,7 +18,7 @@ import {
   LineChart,
   Bitcoin
 } from 'lucide-react';
-import { getSignalViability, runBacktestOptimization } from '../utils/api';
+import { getSignalViability } from '../utils/api';
 import type { CryptoSignal, ViabilityAnalysis } from '../utils/api';
 import { PinButton } from '../utils/pinnedCoin';
 
@@ -158,8 +158,6 @@ export default function ViabilityCalculator({
 
   // Weights configuration state
   const [showWeightsConfig, setShowWeightsConfig] = useState(false);
-  const [optimizing, setOptimizing] = useState(false);
-  const [optResult, setOptResult] = useState<any>(null);
   const [weights, setWeights] = useState({
     sentiment: 0.12,
     momentum: 0.12,
@@ -259,32 +257,6 @@ export default function ViabilityCalculator({
     }
   };
 
-  // Run weights backtesting optimization
-  const handleOptimizeWeights = async () => {
-    setOptimizing(true);
-    setError(null);
-    setOptResult(null);
-    try {
-      const res = await runBacktestOptimization();
-      if (res.status === 'success') {
-        const nextWeights = { ...res.optimal_weights, btc: 0.15 };
-        setWeights(nextWeights);
-        setOptResult(res);
-        // Re-analyze with new weights if coin is selected
-        const coinQuery = isCustom ? customCoin.trim().toUpperCase() : selectedCoin;
-        if (coinQuery) {
-          handleAnalyze(coinQuery, direction, nextWeights, marketType);
-        }
-      } else {
-        setError(res.message);
-      }
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || 'Error al optimizar los pesos de análisis.');
-    } finally {
-      setOptimizing(false);
-    }
-  };
 
   // Pre-fill parameters when redirected from active signals or history
   useEffect(() => {
