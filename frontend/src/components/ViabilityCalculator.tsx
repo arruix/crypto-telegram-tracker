@@ -937,6 +937,14 @@ export default function ViabilityCalculator({
                         Low: <strong style={{ color: 'var(--color-short)' }}>{analysis.market_data.low}</strong> • High: <strong style={{ color: 'var(--color-long)' }}>{analysis.market_data.high}</strong>
                       </span>
                     </div>
+                    {analysis.okx_data && (
+                      <div style={{ padding: '8px 10px', background: 'rgba(59,130,246,0.06)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '12px', gridColumn: 'span 2' }}>
+                        <span><strong>OKX Perp ({analysis.okx_data.inst_id}):</strong> {analysis.okx_data.last_price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 })} USDT</span>
+                        <span>
+                          Funding OKX: <strong>{analysis.okx_data.funding_rate_pct !== null ? `${analysis.okx_data.funding_rate_pct}%` : 'N/A'}</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (

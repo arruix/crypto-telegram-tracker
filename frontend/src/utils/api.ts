@@ -386,6 +386,16 @@ export interface ViabilityAnalysis {
     liquidation_clusters: LiquidationCluster[];
     verdict: string;
   } | null;
+  okx_data?: {
+    source: string;
+    inst_id: string;
+    last_price: number;
+    change_24h_pct: number;
+    funding_rate: number | null;
+    funding_rate_pct: number | null;
+    open_interest_ccy: number | null;
+    open_interest_usd: number | null;
+  } | null;
   smart_entry_advisor?: {
     status: 'IMMEDIATE_ENTRY' | 'PULLBACK_RECOMMENDED' | 'AVOID_EXHAUSTION';
     exhaustion_score: number;

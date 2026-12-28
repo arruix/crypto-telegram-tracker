@@ -25,7 +25,8 @@ from sqlalchemy.orm import Session
 from dotenv import load_dotenv
 
 from database import init_db, SessionLocal, Signal, Update, SignalEvaluation
-from evaluation import run_historical_evaluation, compute_evaluation_stats
+from evaluation import run_historical_evaluation, compute_evaluation_stats, fetch_binance_futures_klines, normalize_binance_symbol, compute_atr_14
+from okx import fetch_okx_snapshot
 from parser import parse_signal_text, parse_update_text, extract_square_mentions, is_stop_loss_update
 
 # Load environment configuration
@@ -3568,15 +3569,18 @@ def compute_viability(
         db = SessionLocal()
         db_created = True
         
+    # Default viability weights (sum = 1.00):
+    # technical 0.18 + history 0.15 + futures 0.13 + btc 0.13 + volume 0.11 + sentiment 0.10 + momentum 0.10 + alignment 0.10 = 1.00
     if weights is None:
         weights = {
-            "sentiment": 0.12,
-            "momentum": 0.12,
+            "sentiment": 0.10,
+            "momentum": 0.10,
             "technical": 0.18,
-            "volume": 0.12,
+            "volume": 0.11,
             "futures": 0.13,
-            "history": 0.18,
-            "btc": 0.15,
+            "history": 0.15,
+            "btc": 0.13,
+            "alignment": 0.10,
         }
         
     try:
@@ -4192,7 +4196,10 @@ def compute_viability(
             futures_data["whale_radar"] = empty_whale_radar()
             
         # 3. Calculate metrics & viability score
-        sentiment_pct = round((avg_sentiment + 1.0) * 50.0, 1) # Maps [-1, +1] to [0, 100]
+        raw_sentiment_pct = round((avg_sentiment + 1.0) * 50.0, 1) # Maps [-1, +1] to [0, 100]
+        direction_upper = direction.upper() if direction else None
+        # For SHORT, bearish sentiment is favorable so invert around 100
+        sentiment_pct = round(100.0 - raw_sentiment_pct, 1) if direction_upper == "SHORT" else raw_sentiment_pct
         
         price_change_pct = market_data["price_change_percent"] if market_data else 0.0
         last_px = market_data["last_price"] if market_data else 0.0
@@ -4230,11 +4237,9 @@ def compute_viability(
             funding_rate=futures_data.get("funding_rate", 0.0) or 0.0,
             volume_flow=technical_data.get("volume_flow"),
         )
-        momentum_score = 50.0
-        if price_change_pct > 0:
-            momentum_score = min(100.0, 50.0 + (price_change_pct * 10.0)) # +5% change is 100
-        elif price_change_pct < 0:
-            momentum_score = max(0.0, 50.0 - (abs(price_change_pct) * 10.0)) # -5% change is 0
+        # Invert 24h momentum for SHORT so downward momentum scores high
+        effective_change_pct = -price_change_pct if direction_upper == "SHORT" else price_change_pct
+        momentum_score = max(0.0, min(100.0, 50.0 + (effective_change_pct * 10.0)))
             
         # Query database for local historical track record (normalize base vs PAIR/USDT;
         # prefer real candle-evaluated outcomes over channel-reported status when available)
@@ -4453,16 +4458,28 @@ def compute_viability(
         btc_score = float(btc_tide.get("score") or 50.0)
         btc_trend = btc_tide.get("trend") or btc_trend
 
-        # Combine scores with weights:
+        # Combine all 8 components (including alignment) with normalized weights summing to 1.0
+        eff_w = {
+            "sentiment": float(weights.get("sentiment", 0.10)),
+            "momentum": float(weights.get("momentum", 0.10)),
+            "technical": float(weights.get("technical", 0.18)),
+            "volume": float(weights.get("volume", 0.11)),
+            "futures": float(weights.get("futures", 0.13)),
+            "history": float(weights.get("history", 0.15)),
+            "btc": float(weights.get("btc", 0.13)),
+            "alignment": float(weights.get("alignment", 0.10)),
+        }
+        w_total = sum(eff_w.values()) or 1.0
         weighted_score = (
-            (sentiment_pct * weights.get("sentiment", 0.12)) +
-            (momentum_score * weights.get("momentum", 0.12)) +
-            (tech_score * weights.get("technical", 0.18)) +
-            (vol_score * weights.get("volume", 0.12)) +
-            (futures_score * weights.get("futures", 0.13)) +
-            (history_score * weights.get("history", 0.18)) +
-            (btc_score * weights.get("btc", 0.15))
-        )
+            (sentiment_pct * eff_w["sentiment"]) +
+            (momentum_score * eff_w["momentum"]) +
+            (tech_score * eff_w["technical"]) +
+            (vol_score * eff_w["volume"]) +
+            (futures_score * eff_w["futures"]) +
+            (history_score * eff_w["history"]) +
+            (btc_score * eff_w["btc"]) +
+            (align_score * eff_w["alignment"])
+        ) / w_total
 
         # Cap final score between 10.0% and 98.0%
         final_score = round(max(10.0, min(98.0, weighted_score)), 1)
@@ -5131,7 +5148,8 @@ def compute_viability(
             "short_squeeze_analysis": short_squeeze_analysis,
             "fvg_analysis": fvg_results if "fvg_results" in locals() else None,
             "history_candles_count": num_candles if "num_candles" in locals() else 0,
-            "smart_entry_advisor": smart_entry_advisor
+            "smart_entry_advisor": smart_entry_advisor,
+            "okx_data": fetch_okx_snapshot(coin_clean) if not is_tokenized_stock else None
         }
         VIABILITY_CACHE[cache_key] = {
             "timestamp": dt_now.now(),
@@ -5141,6 +5159,13 @@ def compute_viability(
     finally:
         if db_created:
             db.close()
+
+@app.get("/api/okx/snapshot")
+def get_okx_snapshot(coin: str):
+    snap = fetch_okx_snapshot(coin)
+    if not snap:
+        raise HTTPException(status_code=404, detail=f"No se encontraron datos en OKX para {coin}")
+    return snap
 
 @app.get("/api/viability")
 def get_viability(
@@ -7386,133 +7411,161 @@ async def scan_market(db: Session = Depends(get_db)):
 
 @app.get("/api/backtest-optimize")
 async def backtest_optimize(db: Session = Depends(get_db)):
+    """
+    Look-ahead-free backtest & weight optimization:
+    - Uses real candle-evaluated labels (SignalEvaluation WIN/LOSS), NOT channel-reported status.
+    - Computes technical features strictly from historical 1H klines ending at each signal's timestamp.
+    - Uses a chronological 70/30 train/test split so reported accuracy & expectancy are out-of-sample.
+    """
     import random
-    # 1. Fetch closed signals from DB, limit to the 15 most recent to avoid API rate limits
-    closed_signals = db.query(Signal).filter(
-        Signal.status.in_(["CLOSED_PROFIT", "CLOSED_LOSS"])
-    ).order_by(Signal.date.desc()).limit(15).all()
-    
-    if len(closed_signals) < 3:
+    default_weights = {
+        "momentum": 0.25,
+        "trend": 0.30,
+        "volume": 0.20,
+        "volatility": 0.25,
+    }
+    rows = (
+        db.query(Signal, SignalEvaluation)
+        .join(SignalEvaluation, Signal.id == SignalEvaluation.signal_id)
+        .filter(SignalEvaluation.real_outcome.in_(["WIN", "LOSS"]))
+        .order_by(Signal.date.asc())
+        .limit(60)
+        .all()
+    )
+    if len(rows) < 10:
         return {
             "status": "error",
-            "message": f"No hay suficientes señales cerradas en la base de datos (mínimo 3, tienes {len(closed_signals)}).",
-            "optimal_weights": {
-                "sentiment": 0.15,
-                "momentum": 0.15,
-                "technical": 0.20,
-                "volume": 0.15,
-                "futures": 0.15,
-                "history": 0.20
-            },
+            "lookahead_free": True,
+            "labels_source": "real_binance_futures_klines",
+            "message": f"Se requieren al menos 10 señales con evaluación real en velas (tienes {len(rows)}). Ejecuta POST /api/evaluate-signals primero.",
+            "optimal_weights": default_weights,
             "accuracy_percent": 0.0,
-            "signals_evaluated": len(closed_signals)
-        }
-        
-    # 2. Extract features/breakdown for unique (coin, direction) combinations in parallel threads
-    unique_keys = list(set((sig.coin, sig.direction) for sig in closed_signals))
-    tasks = []
-    for coin_name, dir_name in unique_keys:
-        tasks.append(asyncio.to_thread(compute_viability, coin_name, dir_name, None))
-        
-    results = await asyncio.gather(*tasks, return_exceptions=True)
-    
-    cache = {}
-    for idx, key in enumerate(unique_keys):
-        res = results[idx]
-        if not isinstance(res, Exception) and res and "breakdown" in res:
-            cache[key] = res["breakdown"]
-            
-    data_points = []
-    for sig in closed_signals:
-        key = (sig.coin, sig.direction)
-        if key in cache:
-            data_points.append({
-                "is_win": sig.status == "CLOSED_PROFIT",
-                "breakdown": cache[key]
-            })
-            
-    if len(data_points) < 2:
-        return {
-            "status": "error",
-            "message": "No se pudieron obtener suficientes métricas válidas para las señales cerradas.",
-            "optimal_weights": {
-                "sentiment": 0.15,
-                "momentum": 0.15,
-                "technical": 0.20,
-                "volume": 0.15,
-                "futures": 0.15,
-                "history": 0.20
-            },
-            "accuracy_percent": 0.0,
-            "signals_evaluated": len(data_points)
+            "signals_evaluated": len(rows),
         }
 
-    # 3. Generate candidate weight combinations
-    # Since we have 6 categories, let's generate random combinations that sum to 1.0
+    def _extract_point_in_time_features(sig: Signal, ev: SignalEvaluation):
+        sym = normalize_binance_symbol(sig.coin)
+        end_ms = int(sig.date.timestamp() * 1000)
+        start_ms = end_ms - (24 * 3600 * 1000)
+        klines = fetch_binance_futures_klines(sym, "1h", start_ms, end_ms=end_ms, limit=24)
+        if not klines or len(klines) < 6:
+            return None
+        closes = [float(k[4]) for k in klines]
+        vols = [float(k[5]) for k in klines]
+        c_first, c_last = closes[0], closes[-1]
+        if c_first <= 0 or c_last <= 0:
+            return None
+        ret_24h = ((c_last - c_first) / c_first) * 100.0
+        dir_up = (sig.direction or "").upper()
+        eff_ret = -ret_24h if dir_up == "SHORT" else ret_24h
+        mom_score = max(0.0, min(100.0, 50.0 + eff_ret * 8.0))
+
+        sma12 = sum(closes[-12:]) / min(12, len(closes))
+        trend_diff = ((c_last - sma12) / sma12) * 100.0 if sma12 > 0 else 0.0
+        eff_trend = -trend_diff if dir_up == "SHORT" else trend_diff
+        trend_score = max(0.0, min(100.0, 50.0 + eff_trend * 12.0))
+
+        avg_vol = sum(vols[:-1]) / max(1, len(vols) - 1)
+        vol_ratio = (vols[-1] / avg_vol) if avg_vol > 0 else 1.0
+        vol_score = max(0.0, min(100.0, 40.0 + vol_ratio * 25.0))
+
+        atr = compute_atr_14(klines) or 0.0
+        atr_pct = (atr / c_last) * 100.0 if c_last > 0 else 2.0
+        # Moderate volatility (0.8%-2.5%) scores highest; extreme volatility penalized
+        volat_score = max(0.0, min(100.0, 85.0 - abs(atr_pct - 1.5) * 20.0))
+
+        return {
+            "is_win": ev.real_outcome == "WIN",
+            "real_r": float(ev.real_r or 0.0),
+            "features": {
+                "momentum": round(mom_score, 2),
+                "trend": round(trend_score, 2),
+                "volume": round(vol_score, 2),
+                "volatility": round(volat_score, 2),
+            },
+        }
+
+    data_points = []
+    for sig, ev in rows:
+        dp = await asyncio.to_thread(_extract_point_in_time_features, sig, ev)
+        if dp is not None:
+            data_points.append(dp)
+
+    if len(data_points) < 10:
+        return {
+            "status": "error",
+            "lookahead_free": True,
+            "labels_source": "real_binance_futures_klines",
+            "message": f"Solo se obtuvieron velas históricas válidas para {len(data_points)} señales (mínimo 10).",
+            "optimal_weights": default_weights,
+            "accuracy_percent": 0.0,
+            "signals_evaluated": len(data_points),
+        }
+
+    # Chronological 70% train / 30% out-of-sample test split
+    split_idx = max(6, int(len(data_points) * 0.7))
+    train_set = data_points[:split_idx]
+    test_set = data_points[split_idx:]
+
+    keys = ["momentum", "trend", "volume", "volatility"]
     rng = random.Random(42)
-    best_weights = None
-    best_score = -999.0
-    best_accuracy = 0.0
-    
-    candidates = []
-    # Always include current default weights
-    candidates.append([0.15, 0.15, 0.20, 0.15, 0.15, 0.20])
-    
-    for _ in range(1000):
-        parts = [rng.randint(1, 100) for _ in range(6)]
-        total = sum(parts)
-        w = [round(p / total, 2) for p in parts]
-        diff = round(1.0 - sum(w), 2)
-        w[-1] = round(w[-1] + diff, 2)
+    candidates = [[0.25, 0.30, 0.20, 0.25]]
+    for _ in range(400):
+        parts = [rng.randint(1, 100) for _ in range(4)]
+        tot = sum(parts)
+        w = [round(p / tot, 2) for p in parts]
+        w[-1] = round(w[-1] + round(1.0 - sum(w), 2), 2)
         candidates.append(w)
-        
-    # 4. Evaluate each candidate
-    keys = ["sentiment", "momentum", "technical", "volume", "futures", "history"]
+
+    def _eval_split(dataset, w_dict):
+        correct = 0
+        taken_r = []
+        for dp in dataset:
+            s = sum(dp["features"][k] * w_dict[k] for k in keys)
+            pred_win = s >= 55.0
+            if pred_win == dp["is_win"]:
+                correct += 1
+            if pred_win:
+                taken_r.append(dp["real_r"])
+        acc = (correct / len(dataset)) if dataset else 0.0
+        exp_r = (sum(taken_r) / len(taken_r)) if taken_r else 0.0
+        return acc, exp_r, len(taken_r)
+
+    best_weights = default_weights
+    best_train_obj = -9999.0
+    best_train_acc = 0.0
+    best_train_exp = 0.0
     for w in candidates:
-        weights_dict = {keys[i]: w[i] for i in range(6)}
-        
-        tp, tn, fp, fn = 0, 0, 0, 0
-        win_scores = []
-        loss_scores = []
-        
-        for dp in data_points:
-            bd = dp["breakdown"]
-            score = sum(bd[k] * weights_dict[k] for k in keys)
-            
-            is_trade = score >= 60.0
-            if dp["is_win"]:
-                win_scores.append(score)
-                if is_trade:
-                    tp += 1
-                else:
-                    fn += 1
-            else:
-                loss_scores.append(score)
-                if is_trade:
-                    fp += 1
-                else:
-                    tn += 1
-                    
-        total = len(data_points)
-        accuracy = (tp + tn) / total if total > 0 else 0.0
-        
-        avg_win = sum(win_scores) / len(win_scores) if win_scores else 0.0
-        avg_loss = sum(loss_scores) / len(loss_scores) if loss_scores else 0.0
-        separation = avg_win - avg_loss
-        
-        combination_score = accuracy * 1000.0 + separation
-        
-        if combination_score > best_score:
-            best_score = combination_score
-            best_accuracy = accuracy
-            best_weights = weights_dict
-            
+        w_dict = {keys[i]: w[i] for i in range(4)}
+        tr_acc, tr_exp, tr_taken = _eval_split(train_set, w_dict)
+        # Require at least some trades taken on train set
+        obj = (tr_exp * 100.0 + tr_acc * 50.0) if tr_taken >= 3 else -999.0
+        if obj > best_train_obj:
+            best_train_obj = obj
+            best_train_acc = tr_acc
+            best_train_exp = tr_exp
+            best_weights = w_dict
+
+    test_acc, test_exp, test_taken = _eval_split(test_set, best_weights)
+
     return {
         "status": "success",
+        "lookahead_free": True,
+        "labels_source": "real_binance_futures_klines",
         "optimal_weights": best_weights,
-        "accuracy_percent": round(best_accuracy * 100, 1),
+        "accuracy_percent": round(test_acc * 100.0, 1),
+        "train_accuracy_percent": round(best_train_acc * 100.0, 1),
+        "test_accuracy_percent": round(test_acc * 100.0, 1),
+        "train_expectancy_r": round(best_train_exp, 3),
+        "test_expectancy_r": round(test_exp, 3),
+        "train_size": len(train_set),
+        "test_size": len(test_set),
+        "test_trades_taken": test_taken,
         "signals_evaluated": len(data_points),
-        "message": f"Optimización completada con éxito. Evaluadas {len(data_points)} señales cerradas."
+        "message": (
+            f"Backtest sin look-ahead completado ({len(train_set)} train / {len(test_set)} test out-of-sample). "
+            f"Precisión OOS: {round(test_acc * 100.0, 1)}%, Expectancy OOS: {round(test_exp, 3)}R."
+        ),
     }
 
 def _format_asset_price(val: float, ref_price: float) -> float:
