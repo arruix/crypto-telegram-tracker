@@ -68,6 +68,20 @@ class Update(Base):
 
     signal = relationship("Signal", back_populates="updates")
 
+class SignalEvaluation(Base):
+    __tablename__ = "signal_evaluations"
+
+    signal_id = Column(String, ForeignKey("signals.id"), primary_key=True, index=True)
+    real_outcome = Column(String)  # 'WIN', 'LOSS', 'EXPIRED', 'NO_DATA'
+    real_r = Column(Float, nullable=True)
+    sl_price = Column(Float, nullable=True)
+    tp1_price = Column(Float, nullable=True)
+    sl_method = Column(String, nullable=True)
+    fee_r = Column(Float, nullable=True)
+    candles_checked = Column(Integer, default=0)
+    hit_time = Column(DateTime, nullable=True)
+    evaluated_at = Column(DateTime)
+
 def init_db():
     Base.metadata.create_all(bind=engine)
     

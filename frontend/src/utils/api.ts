@@ -1014,3 +1014,62 @@ export async function getMajorsScan(force = false, extra?: string): Promise<Majo
   }
   return res.json();
 }
+
+export interface EvaluationGroupStats {
+  evaluated: number;
+  decided: number;
+  wins: number;
+  losses: number;
+  expired: number;
+  no_data: number;
+  win_rate_pct: number;
+  avg_r: number;
+  expectancy_r: number;
+  avg_win_r: number;
+  avg_loss_r: number;
+  coin?: string;
+}
+
+export interface EvaluationStatsResponse {
+  total_signals_in_db: number;
+  newly_evaluated?: number;
+  channel_reported: {
+    closed_profit: number;
+    closed_loss: number;
+    active: number;
+    win_rate_pct: number;
+  };
+  real_evaluation: EvaluationGroupStats;
+  by_direction: {
+    LONG: EvaluationGroupStats;
+    SHORT: EvaluationGroupStats;
+  };
+  by_coin: EvaluationGroupStats[];
+  recent_evaluations: {
+    signal_id: string;
+    date: string | null;
+    coin: string;
+    direction: string;
+    entry_price: number;
+    tp1_price: number | null;
+    sl_price: number | null;
+    sl_method: string | null;
+    channel_status: string;
+    real_outcome: string;
+    real_r: number | null;
+    fee_r: number | null;
+    evaluated_at: string | null;
+  }[];
+}
+
+export async function fetchEvaluationStats(): Promise<EvaluationStatsResponse> {
+  const res = await fetch(`${API_BASE}/evaluation-stats`);
+  if (!res.ok) throw new Error('Failed to load evaluation stats');
+  return res.json();
+}
+
+export async function runSignalEvaluation(limit: number = 50): Promise<EvaluationStatsResponse> {
+  const res = await fetch(`${API_BASE}/evaluate-signals?limit=${limit}`, { method: 'POST' });
+  if (!res.ok) throw new Error('Failed to evaluate signals');
+  return res.json();
+}

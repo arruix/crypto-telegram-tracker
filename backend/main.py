@@ -24,7 +24,8 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 from dotenv import load_dotenv
 
-from database import init_db, SessionLocal, Signal, Update
+from database import init_db, SessionLocal, Signal, Update, SignalEvaluation
+from evaluation import run_historical_evaluation, compute_evaluation_stats
 from parser import parse_signal_text, parse_update_text, extract_square_mentions, is_stop_loss_update
 
 # Load environment configuration
@@ -206,8 +207,9 @@ def format_duration(seconds: float) -> str:
 # Success Probability Estimator Engine
 def calculate_success_probability(coin: str, direction: str, leverage: str, db: Session) -> float:
     # 1. Base rate: Check history of this coin
+    coin_base = coin.upper().replace("/USDT", "").replace("USDT", "").strip()
     closed_signals = db.query(Signal).filter(
-        Signal.coin == coin,
+        Signal.coin.in_([coin.upper(), coin_base, f"{coin_base}/USDT"]),
         Signal.status != "ACTIVE",
         Signal.status != "CANCELLED"
     ).all()
@@ -258,12 +260,8 @@ def calculate_success_probability(coin: str, direction: str, leverage: str, db: 
         elif dir_win_rate < 50.0:
             dir_bonus = -3.0
             
-    # 4. Simulated technical trend alignment (reproducible based on pair string)
-    import hashlib
-    hash_val = int(hashlib.md5(f"{coin}".encode('utf-8')).hexdigest(), 16)
-    market_score = (hash_val % 11) - 5 # returns value between -5 and +5
-    
-    prob = base_rate + lev_penalty + dir_bonus + market_score
+    # 4. Combine real historical inputs only (removed synthetic MD5 hash noise)
+    prob = base_rate + lev_penalty + dir_bonus
     return round(max(35.0, min(95.0, prob)), 1)
 
 # Async background listener helper
@@ -596,6 +594,32 @@ def send_telegram_emergency(req: EmergencyAlertRequest, _auth=Depends(require_ad
     except Exception as e:
         print(f"Error sending emergency telegram message: {e}")
         return {"status": "error", "reason": str(e)}
+
+
+@app.get("/api/evaluation-stats")
+def get_evaluation_stats(db: Session = Depends(get_db)):
+    return compute_evaluation_stats(db)
+
+@app.post("/api/evaluate-signals")
+def evaluate_signals_endpoint(
+    limit: int = 50,
+    sl_atr_mult: float = 1.5,
+    fallback_sl_pct: float = 2.5,
+    expire_days: int = 7,
+    fee_per_side: float = 0.0005,
+    force: bool = False,
+    db: Session = Depends(get_db),
+):
+    safe_limit = max(1, min(limit, 300))
+    return run_historical_evaluation(
+        db,
+        limit=safe_limit,
+        sl_atr_mult=sl_atr_mult,
+        fallback_sl_pct=fallback_sl_pct,
+        expire_days=expire_days,
+        fee_per_side=fee_per_side,
+        force=force,
+    )
 
 def calculate_ema(prices: list, period: int) -> float:
     if len(prices) < period:
@@ -4212,17 +4236,31 @@ def compute_viability(
         elif price_change_pct < 0:
             momentum_score = max(0.0, 50.0 - (abs(price_change_pct) * 10.0)) # -5% change is 0
             
-        # Query database for local historical track record
+        # Query database for local historical track record (normalize base vs PAIR/USDT;
+        # prefer real candle-evaluated outcomes over channel-reported status when available)
         history_score = 50.0
-        closed_signals = db.query(Signal).filter(
-            Signal.coin == coin_clean,
-            Signal.status != "ACTIVE",
-            Signal.status != "CANCELLED"
-        ).all()
-        if closed_signals:
-            wins = sum(1 for s in closed_signals if s.status == "CLOSED_PROFIT")
-            coin_win_rate = (wins / len(closed_signals)) * 100
-            history_score = coin_win_rate
+        coin_variants = [coin_clean, f"{coin_clean}/USDT", f"{coin_clean}USDT"]
+        real_evals = (
+            db.query(SignalEvaluation)
+            .join(Signal, Signal.id == SignalEvaluation.signal_id)
+            .filter(
+                Signal.coin.in_(coin_variants),
+                SignalEvaluation.real_outcome.in_(["WIN", "LOSS"]),
+            )
+            .all()
+        )
+        if real_evals:
+            wins = sum(1 for ev in real_evals if ev.real_outcome == "WIN")
+            history_score = (wins / len(real_evals)) * 100.0
+        else:
+            closed_signals = db.query(Signal).filter(
+                Signal.coin.in_(coin_variants),
+                Signal.status != "ACTIVE",
+                Signal.status != "CANCELLED"
+            ).all()
+            if closed_signals:
+                wins = sum(1 for s in closed_signals if s.status == "CLOSED_PROFIT")
+                history_score = (wins / len(closed_signals)) * 100.0
             
         # Alignment score calculation (Direction matching trend/news)
         align_score = 50.0

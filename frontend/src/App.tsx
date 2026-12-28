@@ -16,11 +16,12 @@ import MajorsScanner from './components/MajorsScanner';
 import AlphaScanner from './components/AlphaScanner';
 import SpotScanner from './components/SpotScanner';
 import PinnedCoinPanel from './components/PinnedCoinPanel';
+import EvaluationStats from './components/EvaluationStats';
 import { PinnedCoinProvider } from './utils/pinnedCoin';
 import { LayoutGrid, ClipboardList, Database, BarChart3, Bell, Zap, Timer, Rocket, MessageSquare, Layers, Crosshair, Repeat, GitMerge, Sparkles, Flame, Gem, Coins } from 'lucide-react';
 import type { CryptoSignal } from './utils/api';
 
-type Tab = 'dashboard' | 'signals' | 'importer' | 'coin-stats' | 'viability' | 'majors' | 'funding' | 'arranques' | 'square' | 'ribbon' | 'cross' | 'breakout' | 'scalp' | 'dca' | 'alpha' | 'spot';
+type Tab = 'dashboard' | 'signals' | 'importer' | 'coin-stats' | 'viability' | 'majors' | 'funding' | 'arranques' | 'square' | 'ribbon' | 'cross' | 'breakout' | 'scalp' | 'dca' | 'alpha' | 'spot' | 'evaluation';
 
 const TELEGRAM_CHANNEL_UI = false;
 
@@ -101,6 +102,14 @@ export default function App() {
                 </li>
               </>
             )}
+
+            <li
+              className={`nav-item ${activeTab === 'evaluation' ? 'active' : ''}`}
+              onClick={() => setActiveTab('evaluation')}
+            >
+              <BarChart3 size={18} />
+              <span>Evaluación Real</span>
+            </li>
 
             <li
               className={`nav-item ${activeTab === 'viability' ? 'active' : ''}`}
@@ -225,6 +234,7 @@ export default function App() {
         )}
         {TELEGRAM_CHANNEL_UI && activeTab === 'importer' && <ParserWorkspace onShowToast={showToast} onRefresh={loadSignals} />}
         {TELEGRAM_CHANNEL_UI && activeTab === 'coin-stats' && <CoinAnalytics signals={signals} />}
+        {activeTab === 'evaluation' && <EvaluationStats />}
         {activeTab === 'viability' && (
           <ViabilityCalculator 
             signals={signals} 
