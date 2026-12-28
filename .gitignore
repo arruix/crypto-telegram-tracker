@@ -26,3 +26,7 @@ frontend/dist/
 
 # OS
 .DS_Store
+
+# Backtest cache & large trade CSVs
+backend/backtest_cache/
+backend/backtest_results/*.csv

@@ -8188,5 +8188,25 @@ def get_majors_scan(force: bool = False, extra: Optional[str] = None):
     return result
 
 
+
+@app.get("/api/backtest-results")
+def get_backtest_results():
+    """Return latest saved OKX scanner backtest summary (without full per-trade list)."""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backtest_results", "summary.json")
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="No hay resultados de backtest guardados.")
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return {
+        "generated_at": data.get("generated_at"),
+        "symbols": data.get("symbols"),
+        "data_coverage": data.get("data_coverage"),
+        "assumptions": data.get("assumptions"),
+        "table": data.get("table"),
+        "best_portfolio_oos": data.get("best_portfolio_oos"),
+        "skipped_scanners": data.get("skipped_scanners"),
+    }
+
+
 if __name__ == "__main__":
     uvicorn.run("main:app", host="127.0.0.1", port=8000, reload=True)
