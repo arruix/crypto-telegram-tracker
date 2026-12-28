@@ -1,0 +1,1016 @@
+{
+  "generated_at_utc": "2026-12-28T22:03:28.430354+00:00",
+  "elapsed_sec": 17.62,
+  "dataset": {
+    "symbols": [
+      "BTC",
+      "ETH",
+      "SOL",
+      "GALA",
+      "XRP",
+      "DOGE",
+      "BNB",
+      "ADA",
+      "AVAX",
+      "LINK",
+      "SUI",
+      "LTC"
+    ],
+    "timeframe": "1H",
+    "start_utc": "2025-12-28 21:00 UTC",
+    "end_utc": "2026-12-28 20:00 UTC",
+    "split_utc": "2026-09-10 08:18 UTC"
+  },
+  "diagnosis_is": {
+    "baseline_is": {
+      "all_tp1": {
+        "trades": 401,
+        "win_rate_pct": 39.4,
+        "avg_r_gross": -0.2273,
+        "expectancy_r": -0.3056,
+        "total_r": -122.54,
+        "profit_factor": 0.537,
+        "max_dd_r": 122.54,
+        "max_losing_streak": 23,
+        "avg_fee_r": 0.0766,
+        "avg_funding_r": 0.0017,
+        "outcomes": {
+          "SL": 243,
+          "TP1": 158
+        }
+      },
+      "all_tp2": {
+        "trades": 368,
+        "win_rate_pct": 24.46,
+        "avg_r_gross": -0.2853,
+        "expectancy_r": -0.3644,
+        "total_r": -134.09,
+        "profit_factor": 0.558,
+        "max_dd_r": 134.09,
+        "max_losing_streak": 32,
+        "avg_fee_r": 0.0762,
+        "avg_funding_r": 0.0028,
+        "outcomes": {
+          "SL": 278,
+          "TP2": 89,
+          "TIMEOUT": 1
+        }
+      },
+      "half_tp1_be_tp2": {
+        "trades": 394,
+        "win_rate_pct": 38.83,
+        "avg_r_gross": -0.2439,
+        "expectancy_r": -0.3224,
+        "total_r": -127.02,
+        "profit_factor": 0.516,
+        "max_dd_r": 127.02,
+        "max_losing_streak": 23,
+        "avg_fee_r": 0.0764,
+        "avg_funding_r": 0.002,
+        "outcomes": {
+          "SL": 241,
+          "TP2": 75,
+          "TP1_BE": 78
+        }
+      }
+    },
+    "all_tp2_n": 368,
+    "avg_fee_r": 0.0762,
+    "avg_funding_r": 0.0028,
+    "avg_bars_held": 12.2,
+    "dip_ge_05_atr_in_3_bars_pct": 72.6,
+    "sl_median_mfe_r": 0.41,
+    "sl_reached_05r_pct": 42.1,
+    "sl_reached_10r_pct": 17.6,
+    "tp2_median_mae_r": 0.38,
+    "negative_symbols_count": 11,
+    "total_symbols": 12,
+    "slices": {
+      "btc_24h_ge_1_5pct": {
+        "n": 80,
+        "wr_pct": 8.8,
+        "exp_r": -0.8187
+      },
+      "btc_24h_lt_1_5pct": {
+        "n": 288,
+        "wr_pct": 28.8,
+        "exp_r": -0.2382
+      },
+      "dist50_lt_1_atr": {
+        "n": 189,
+        "wr_pct": 29.6,
+        "exp_r": -0.2048
+      },
+      "dist50_ge_1_atr": {
+        "n": 179,
+        "wr_pct": 19.0,
+        "exp_r": -0.5328
+      },
+      "coin_24h_lt_0": {
+        "n": 117,
+        "wr_pct": 31.6,
+        "exp_r": -0.1476
+      },
+      "coin_24h_ge_3pct": {
+        "n": 34,
+        "wr_pct": 14.7,
+        "exp_r": -0.6244
+      }
+    }
+  },
+  "is_results": {
+    "L0_baseline": {
+      "description": "Baseline viability_1h LONG (EMA20>50>200, RSI 45-65, pullback EMA20, SL 1.75 ATR, TP 1R/2R)",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 401,
+        "win_rate_pct": 39.4,
+        "avg_r_gross": -0.2273,
+        "expectancy_r": -0.3056,
+        "total_r": -122.54,
+        "profit_factor": 0.537,
+        "max_dd_r": 122.54,
+        "max_losing_streak": 23,
+        "avg_fee_r": 0.0766,
+        "avg_funding_r": 0.0017
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 401,
+          "win_rate_pct": 39.4,
+          "avg_r_gross": -0.2273,
+          "expectancy_r": -0.3056,
+          "total_r": -122.54,
+          "profit_factor": 0.537,
+          "max_dd_r": 122.54,
+          "max_losing_streak": 23,
+          "avg_fee_r": 0.0766,
+          "avg_funding_r": 0.0017
+        },
+        "all_tp2": {
+          "trades": 368,
+          "win_rate_pct": 24.46,
+          "avg_r_gross": -0.2853,
+          "expectancy_r": -0.3644,
+          "total_r": -134.09,
+          "profit_factor": 0.558,
+          "max_dd_r": 134.09,
+          "max_losing_streak": 32,
+          "avg_fee_r": 0.0762,
+          "avg_funding_r": 0.0028
+        },
+        "half_tp1_be_tp2": {
+          "trades": 394,
+          "win_rate_pct": 38.83,
+          "avg_r_gross": -0.2439,
+          "expectancy_r": -0.3224,
+          "total_r": -127.02,
+          "profit_factor": 0.516,
+          "max_dd_r": 127.02,
+          "max_losing_streak": 23,
+          "avg_fee_r": 0.0764,
+          "avg_funding_r": 0.002
+        }
+      }
+    },
+    "L1_no_chase_fresh": {
+      "description": "Sin perseguir: dist_EMA50<=1.0 ATR, dist_EMA200<=2.5 ATR, BTC 24h<+1.5%, coin 24h<+3%, RSI<=58",
+      "best_exit_is": "all_tp2",
+      "is_best": {
+        "trades": 99,
+        "win_rate_pct": 40.4,
+        "avg_r_gross": 0.1961,
+        "expectancy_r": 0.1123,
+        "total_r": 11.12,
+        "profit_factor": 1.172,
+        "max_dd_r": 23.55,
+        "max_losing_streak": 12,
+        "avg_fee_r": 0.0799,
+        "avg_funding_r": 0.0039
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 104,
+          "win_rate_pct": 55.77,
+          "avg_r_gross": 0.0996,
+          "expectancy_r": 0.0188,
+          "total_r": 1.96,
+          "profit_factor": 1.039,
+          "max_dd_r": 17.36,
+          "max_losing_streak": 8,
+          "avg_fee_r": 0.079,
+          "avg_funding_r": 0.0018
+        },
+        "all_tp2": {
+          "trades": 99,
+          "win_rate_pct": 40.4,
+          "avg_r_gross": 0.1961,
+          "expectancy_r": 0.1123,
+          "total_r": 11.12,
+          "profit_factor": 1.172,
+          "max_dd_r": 23.55,
+          "max_losing_streak": 12,
+          "avg_fee_r": 0.0799,
+          "avg_funding_r": 0.0039
+        },
+        "half_tp1_be_tp2": {
+          "trades": 102,
+          "win_rate_pct": 55.88,
+          "avg_r_gross": 0.1241,
+          "expectancy_r": 0.0423,
+          "total_r": 4.31,
+          "profit_factor": 1.088,
+          "max_dd_r": 18.0,
+          "max_losing_streak": 8,
+          "avg_fee_r": 0.0795,
+          "avg_funding_r": 0.0023
+        }
+      }
+    },
+    "L2_pullback_limit": {
+      "description": "Orden limite causal en EMA20 (vigencia 4 velas) tras senal baseline; SL 1.75 ATR",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 329,
+        "win_rate_pct": 39.51,
+        "avg_r_gross": -0.2229,
+        "expectancy_r": -0.2984,
+        "total_r": -98.16,
+        "profit_factor": 0.545,
+        "max_dd_r": 98.16,
+        "max_losing_streak": 18,
+        "avg_fee_r": 0.0739,
+        "avg_funding_r": 0.0016
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 329,
+          "win_rate_pct": 39.51,
+          "avg_r_gross": -0.2229,
+          "expectancy_r": -0.2984,
+          "total_r": -98.16,
+          "profit_factor": 0.545,
+          "max_dd_r": 98.16,
+          "max_losing_streak": 18,
+          "avg_fee_r": 0.0739,
+          "avg_funding_r": 0.0016
+        },
+        "all_tp2": {
+          "trades": 299,
+          "win_rate_pct": 23.75,
+          "avg_r_gross": -0.306,
+          "expectancy_r": -0.3833,
+          "total_r": -114.6,
+          "profit_factor": 0.537,
+          "max_dd_r": 114.6,
+          "max_losing_streak": 27,
+          "avg_fee_r": 0.0744,
+          "avg_funding_r": 0.0029
+        },
+        "half_tp1_be_tp2": {
+          "trades": 316,
+          "win_rate_pct": 39.24,
+          "avg_r_gross": -0.2456,
+          "expectancy_r": -0.3212,
+          "total_r": -101.49,
+          "profit_factor": 0.512,
+          "max_dd_r": 101.49,
+          "max_losing_streak": 18,
+          "avg_fee_r": 0.0736,
+          "avg_funding_r": 0.0019
+        }
+      }
+    },
+    "L3_wider_sl_closer_tp": {
+      "description": "Senal baseline con stop mas amplio (2.5 ATR) y objetivos mas cercanos (0.8R / 1.5R)",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 356,
+        "win_rate_pct": 46.63,
+        "avg_r_gross": -0.1705,
+        "expectancy_r": -0.2259,
+        "total_r": -80.43,
+        "profit_factor": 0.601,
+        "max_dd_r": 80.43,
+        "max_losing_streak": 20,
+        "avg_fee_r": 0.0533,
+        "avg_funding_r": 0.0021
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 356,
+          "win_rate_pct": 46.63,
+          "avg_r_gross": -0.1705,
+          "expectancy_r": -0.2259,
+          "total_r": -80.43,
+          "profit_factor": 0.601,
+          "max_dd_r": 80.43,
+          "max_losing_streak": 20,
+          "avg_fee_r": 0.0533,
+          "avg_funding_r": 0.0021
+        },
+        "all_tp2": {
+          "trades": 319,
+          "win_rate_pct": 31.66,
+          "avg_r_gross": -0.2316,
+          "expectancy_r": -0.2881,
+          "total_r": -91.91,
+          "profit_factor": 0.601,
+          "max_dd_r": 91.91,
+          "max_losing_streak": 21,
+          "avg_fee_r": 0.0532,
+          "avg_funding_r": 0.0034
+        },
+        "half_tp1_be_tp2": {
+          "trades": 348,
+          "win_rate_pct": 45.98,
+          "avg_r_gross": -0.1799,
+          "expectancy_r": -0.2357,
+          "total_r": -82.04,
+          "profit_factor": 0.588,
+          "max_dd_r": 82.04,
+          "max_losing_streak": 20,
+          "avg_fee_r": 0.0534,
+          "avg_funding_r": 0.0024
+        }
+      }
+    },
+    "L4_ema50_deep_pullback": {
+      "description": "Pullback profundo a EMA50 con EMA50>EMA200, RSI 38-55, vela verde, vol>=1.1x, BTC 24h<+1.5%, SL 2.0 ATR",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 341,
+        "win_rate_pct": 47.51,
+        "avg_r_gross": -0.0615,
+        "expectancy_r": -0.1317,
+        "total_r": -44.9,
+        "profit_factor": 0.766,
+        "max_dd_r": 45.83,
+        "max_losing_streak": 19,
+        "avg_fee_r": 0.0681,
+        "avg_funding_r": 0.002
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 341,
+          "win_rate_pct": 47.51,
+          "avg_r_gross": -0.0615,
+          "expectancy_r": -0.1317,
+          "total_r": -44.9,
+          "profit_factor": 0.766,
+          "max_dd_r": 45.83,
+          "max_losing_streak": 19,
+          "avg_fee_r": 0.0681,
+          "avg_funding_r": 0.002
+        },
+        "all_tp2": {
+          "trades": 308,
+          "win_rate_pct": 31.17,
+          "avg_r_gross": -0.0823,
+          "expectancy_r": -0.1534,
+          "total_r": -47.25,
+          "profit_factor": 0.792,
+          "max_dd_r": 61.75,
+          "max_losing_streak": 22,
+          "avg_fee_r": 0.0674,
+          "avg_funding_r": 0.0038
+        },
+        "half_tp1_be_tp2": {
+          "trades": 334,
+          "win_rate_pct": 47.6,
+          "avg_r_gross": -0.0658,
+          "expectancy_r": -0.1365,
+          "total_r": -45.6,
+          "profit_factor": 0.757,
+          "max_dd_r": 53.49,
+          "max_losing_streak": 19,
+          "avg_fee_r": 0.0683,
+          "avg_funding_r": 0.0024
+        }
+      }
+    },
+    "L5_htf_trend_reclaim": {
+      "description": "4H EMA200 propia y BTC en BULL + reclaim fresco de EMA20 1H (cierre previo<=EMA20, actual>EMA20), RSI 42-60",
+      "best_exit_is": "all_tp2",
+      "is_best": {
+        "trades": 279,
+        "win_rate_pct": 34.41,
+        "avg_r_gross": 0.0139,
+        "expectancy_r": -0.0709,
+        "total_r": -19.77,
+        "profit_factor": 0.901,
+        "max_dd_r": 56.51,
+        "max_losing_streak": 13,
+        "avg_fee_r": 0.0807,
+        "avg_funding_r": 0.004
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 305,
+          "win_rate_pct": 49.51,
+          "avg_r_gross": -0.0261,
+          "expectancy_r": -0.1099,
+          "total_r": -33.51,
+          "profit_factor": 0.8,
+          "max_dd_r": 38.04,
+          "max_losing_streak": 10,
+          "avg_fee_r": 0.0813,
+          "avg_funding_r": 0.0025
+        },
+        "all_tp2": {
+          "trades": 279,
+          "win_rate_pct": 34.41,
+          "avg_r_gross": 0.0139,
+          "expectancy_r": -0.0709,
+          "total_r": -19.77,
+          "profit_factor": 0.901,
+          "max_dd_r": 56.51,
+          "max_losing_streak": 13,
+          "avg_fee_r": 0.0807,
+          "avg_funding_r": 0.004
+        },
+        "half_tp1_be_tp2": {
+          "trades": 299,
+          "win_rate_pct": 49.16,
+          "avg_r_gross": 0.0006,
+          "expectancy_r": -0.0828,
+          "total_r": -24.76,
+          "profit_factor": 0.85,
+          "max_dd_r": 40.04,
+          "max_losing_streak": 10,
+          "avg_fee_r": 0.0804,
+          "avg_funding_r": 0.0029
+        }
+      }
+    },
+    "L6_oversold_bb_reclaim": {
+      "description": "Reversion sobreventa: reclaim banda inferior Bollinger(20,2), vela verde, RSI<=42, vol>=1.2x, SL 2.0 ATR",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 427,
+        "win_rate_pct": 51.29,
+        "avg_r_gross": 0.0099,
+        "expectancy_r": -0.0483,
+        "total_r": -20.62,
+        "profit_factor": 0.907,
+        "max_dd_r": 54.15,
+        "max_losing_streak": 29,
+        "avg_fee_r": 0.0563,
+        "avg_funding_r": 0.002
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 427,
+          "win_rate_pct": 51.29,
+          "avg_r_gross": 0.0099,
+          "expectancy_r": -0.0483,
+          "total_r": -20.62,
+          "profit_factor": 0.907,
+          "max_dd_r": 54.15,
+          "max_losing_streak": 29,
+          "avg_fee_r": 0.0563,
+          "avg_funding_r": 0.002
+        },
+        "all_tp2": {
+          "trades": 404,
+          "win_rate_pct": 34.65,
+          "avg_r_gross": -0.0359,
+          "expectancy_r": -0.0952,
+          "total_r": -38.46,
+          "profit_factor": 0.861,
+          "max_dd_r": 56.97,
+          "max_losing_streak": 46,
+          "avg_fee_r": 0.0557,
+          "avg_funding_r": 0.0037
+        },
+        "half_tp1_be_tp2": {
+          "trades": 427,
+          "win_rate_pct": 51.29,
+          "avg_r_gross": -0.0047,
+          "expectancy_r": -0.0634,
+          "total_r": -27.08,
+          "profit_factor": 0.877,
+          "max_dd_r": 53.26,
+          "max_losing_streak": 29,
+          "avg_fee_r": 0.0562,
+          "avg_funding_r": 0.0025
+        }
+      }
+    },
+    "L7_rsi_oversold_reclaim": {
+      "description": "Flush sobreventa: min RSI(14) ultimas 4 velas<=32 + vela verde cierra sobre high previo + vol>=1.2x, SL 2.0 ATR",
+      "best_exit_is": "all_tp1",
+      "is_best": {
+        "trades": 344,
+        "win_rate_pct": 46.51,
+        "avg_r_gross": -0.0814,
+        "expectancy_r": -0.1412,
+        "total_r": -48.59,
+        "profit_factor": 0.751,
+        "max_dd_r": 53.68,
+        "max_losing_streak": 29,
+        "avg_fee_r": 0.058,
+        "avg_funding_r": 0.0018
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 344,
+          "win_rate_pct": 46.51,
+          "avg_r_gross": -0.0814,
+          "expectancy_r": -0.1412,
+          "total_r": -48.59,
+          "profit_factor": 0.751,
+          "max_dd_r": 53.68,
+          "max_losing_streak": 29,
+          "avg_fee_r": 0.058,
+          "avg_funding_r": 0.0018
+        },
+        "all_tp2": {
+          "trades": 330,
+          "win_rate_pct": 30.3,
+          "avg_r_gross": -0.1321,
+          "expectancy_r": -0.1938,
+          "total_r": -63.96,
+          "profit_factor": 0.736,
+          "max_dd_r": 74.23,
+          "max_losing_streak": 30,
+          "avg_fee_r": 0.0583,
+          "avg_funding_r": 0.0034
+        },
+        "half_tp1_be_tp2": {
+          "trades": 333,
+          "win_rate_pct": 46.55,
+          "avg_r_gross": -0.083,
+          "expectancy_r": -0.1436,
+          "total_r": -47.8,
+          "profit_factor": 0.747,
+          "max_dd_r": 54.6,
+          "max_losing_streak": 29,
+          "avg_fee_r": 0.0582,
+          "avg_funding_r": 0.0024
+        }
+      }
+    },
+    "L8_vol_conviction_no_chase": {
+      "description": "Absorcion/conviccion: stack alcista, vol>=1.6x, cuerpo verde>=0.5 ATR, dist_EMA50<=1.2 ATR, BTC 24h<+1.5%, SL 2.0 ATR",
+      "best_exit_is": "all_tp2",
+      "is_best": {
+        "trades": 99,
+        "win_rate_pct": 31.31,
+        "avg_r_gross": -0.0698,
+        "expectancy_r": -0.1404,
+        "total_r": -13.9,
+        "profit_factor": 0.81,
+        "max_dd_r": 30.24,
+        "max_losing_streak": 12,
+        "avg_fee_r": 0.0675,
+        "avg_funding_r": 0.003
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 105,
+          "win_rate_pct": 43.81,
+          "avg_r_gross": -0.133,
+          "expectancy_r": -0.2009,
+          "total_r": -21.1,
+          "profit_factor": 0.665,
+          "max_dd_r": 30.12,
+          "max_losing_streak": 10,
+          "avg_fee_r": 0.0663,
+          "avg_funding_r": 0.0016
+        },
+        "all_tp2": {
+          "trades": 99,
+          "win_rate_pct": 31.31,
+          "avg_r_gross": -0.0698,
+          "expectancy_r": -0.1404,
+          "total_r": -13.9,
+          "profit_factor": 0.81,
+          "max_dd_r": 30.24,
+          "max_losing_streak": 12,
+          "avg_fee_r": 0.0675,
+          "avg_funding_r": 0.003
+        },
+        "half_tp1_be_tp2": {
+          "trades": 104,
+          "win_rate_pct": 43.27,
+          "avg_r_gross": -0.1115,
+          "expectancy_r": -0.1799,
+          "total_r": -18.71,
+          "profit_factor": 0.703,
+          "max_dd_r": 30.88,
+          "max_losing_streak": 10,
+          "avg_fee_r": 0.0665,
+          "avg_funding_r": 0.0019
+        }
+      }
+    },
+    "L9_combo_limit_no_chase": {
+      "description": "Combo L1 (sin perseguir) + entrada limite en EMA20 (4 velas) + SL 2.0 ATR",
+      "best_exit_is": "all_tp2",
+      "is_best": {
+        "trades": 74,
+        "win_rate_pct": 45.95,
+        "avg_r_gross": 0.3648,
+        "expectancy_r": 0.293,
+        "total_r": 21.68,
+        "profit_factor": 1.499,
+        "max_dd_r": 14.63,
+        "max_losing_streak": 7,
+        "avg_fee_r": 0.0679,
+        "avg_funding_r": 0.0039
+      },
+      "is_by_style": {
+        "all_tp1": {
+          "trades": 81,
+          "win_rate_pct": 61.73,
+          "avg_r_gross": 0.2212,
+          "expectancy_r": 0.1523,
+          "total_r": 12.34,
+          "profit_factor": 1.369,
+          "max_dd_r": 17.64,
+          "max_losing_streak": 7,
+          "avg_fee_r": 0.0669,
+          "avg_funding_r": 0.0019
+        },
+        "all_tp2": {
+          "trades": 74,
+          "win_rate_pct": 45.95,
+          "avg_r_gross": 0.3648,
+          "expectancy_r": 0.293,
+          "total_r": 21.68,
+          "profit_factor": 1.499,
+          "max_dd_r": 14.63,
+          "max_losing_streak": 7,
+          "avg_fee_r": 0.0679,
+          "avg_funding_r": 0.0039
+        },
+        "half_tp1_be_tp2": {
+          "trades": 78,
+          "win_rate_pct": 60.26,
+          "avg_r_gross": 0.2348,
+          "expectancy_r": 0.1656,
+          "total_r": 12.92,
+          "profit_factor": 1.386,
+          "max_dd_r": 17.67,
+          "max_losing_streak": 7,
+          "avg_fee_r": 0.0668,
+          "avg_funding_r": 0.0024
+        }
+      }
+    }
+  },
+  "finalists": [
+    "L6_oversold_bb_reclaim",
+    "L5_htf_trend_reclaim"
+  ],
+  "oos_results": {
+    "L0_baseline": {
+      "exit_style": "all_tp1",
+      "IS": {
+        "trades": 401,
+        "win_rate_pct": 39.4,
+        "avg_r_gross": -0.2273,
+        "expectancy_r": -0.3056,
+        "total_r": -122.54,
+        "profit_factor": 0.537,
+        "max_dd_r": 122.54,
+        "max_losing_streak": 23,
+        "avg_fee_r": 0.0766,
+        "avg_funding_r": 0.0017
+      },
+      "OOS": {
+        "trades": 98,
+        "win_rate_pct": 46.94,
+        "avg_r_gross": -0.0736,
+        "expectancy_r": -0.1382,
+        "total_r": -13.55,
+        "profit_factor": 0.758,
+        "max_dd_r": 15.68,
+        "max_losing_streak": 5,
+        "avg_fee_r": 0.062,
+        "avg_funding_r": 0.0026
+      },
+      "FULL": {
+        "trades": 499,
+        "win_rate_pct": 40.88,
+        "avg_r_gross": -0.1971,
+        "expectancy_r": -0.2727,
+        "total_r": -136.09,
+        "profit_factor": 0.576,
+        "max_dd_r": 136.09,
+        "max_losing_streak": 23,
+        "avg_fee_r": 0.0737,
+        "avg_funding_r": 0.0019
+      },
+      "qualifies": false,
+      "inconclusive_oos_sample": false,
+      "portfolio_long_full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 212,
+        "trades_skipped_overlap": 287,
+        "win_rate_pct": 41.04,
+        "expectancy_r": -0.2714,
+        "total_r": -57.54,
+        "final_equity_usd": -13.15,
+        "net_pnl_usd": -43.15,
+        "net_return_pct": -143.85,
+        "max_dd_usd": 43.15,
+        "max_dd_pct": 143.85,
+        "max_losing_streak": 11
+      },
+      "portfolio_long_oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 49,
+        "trades_skipped_overlap": 49,
+        "win_rate_pct": 42.86,
+        "expectancy_r": -0.2217,
+        "total_r": -10.86,
+        "final_equity_usd": 21.85,
+        "net_pnl_usd": -8.15,
+        "net_return_pct": -27.16,
+        "max_dd_usd": 8.15,
+        "max_dd_pct": 27.16,
+        "max_losing_streak": 4
+      }
+    },
+    "L6_oversold_bb_reclaim": {
+      "exit_style": "all_tp1",
+      "IS": {
+        "trades": 427,
+        "win_rate_pct": 51.29,
+        "avg_r_gross": 0.0099,
+        "expectancy_r": -0.0483,
+        "total_r": -20.62,
+        "profit_factor": 0.907,
+        "max_dd_r": 54.15,
+        "max_losing_streak": 29,
+        "avg_fee_r": 0.0563,
+        "avg_funding_r": 0.002
+      },
+      "OOS": {
+        "trades": 203,
+        "win_rate_pct": 46.31,
+        "avg_r_gross": -0.0843,
+        "expectancy_r": -0.1364,
+        "total_r": -27.68,
+        "profit_factor": 0.761,
+        "max_dd_r": 40.43,
+        "max_losing_streak": 11,
+        "avg_fee_r": 0.0519,
+        "avg_funding_r": 0.0002
+      },
+      "FULL": {
+        "trades": 630,
+        "win_rate_pct": 49.68,
+        "avg_r_gross": -0.0204,
+        "expectancy_r": -0.0767,
+        "total_r": -48.3,
+        "profit_factor": 0.857,
+        "max_dd_r": 65.71,
+        "max_losing_streak": 29,
+        "avg_fee_r": 0.0549,
+        "avg_funding_r": 0.0014
+      },
+      "qualifies": false,
+      "inconclusive_oos_sample": false,
+      "portfolio_long_full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 220,
+        "trades_skipped_overlap": 410,
+        "win_rate_pct": 48.18,
+        "expectancy_r": -0.1055,
+        "total_r": -23.21,
+        "final_equity_usd": 12.59,
+        "net_pnl_usd": -17.41,
+        "net_return_pct": -58.03,
+        "max_dd_usd": 20.16,
+        "max_dd_pct": 64.35,
+        "max_losing_streak": 10
+      },
+      "portfolio_long_oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 72,
+        "trades_skipped_overlap": 131,
+        "win_rate_pct": 40.28,
+        "expectancy_r": -0.2556,
+        "total_r": -18.4,
+        "final_equity_usd": 16.2,
+        "net_pnl_usd": -13.8,
+        "net_return_pct": -46.0,
+        "max_dd_usd": 16.52,
+        "max_dd_pct": 52.8,
+        "max_losing_streak": 4
+      }
+    },
+    "L5_htf_trend_reclaim": {
+      "exit_style": "all_tp2",
+      "IS": {
+        "trades": 279,
+        "win_rate_pct": 34.41,
+        "avg_r_gross": 0.0139,
+        "expectancy_r": -0.0709,
+        "total_r": -19.77,
+        "profit_factor": 0.901,
+        "max_dd_r": 56.51,
+        "max_losing_streak": 13,
+        "avg_fee_r": 0.0807,
+        "avg_funding_r": 0.004
+      },
+      "OOS": {
+        "trades": 154,
+        "win_rate_pct": 39.61,
+        "avg_r_gross": 0.1506,
+        "expectancy_r": 0.0742,
+        "total_r": 11.43,
+        "profit_factor": 1.114,
+        "max_dd_r": 22.77,
+        "max_losing_streak": 20,
+        "avg_fee_r": 0.0714,
+        "avg_funding_r": 0.005
+      },
+      "FULL": {
+        "trades": 433,
+        "win_rate_pct": 36.26,
+        "avg_r_gross": 0.0625,
+        "expectancy_r": -0.0193,
+        "total_r": -8.35,
+        "profit_factor": 0.972,
+        "max_dd_r": 56.51,
+        "max_losing_streak": 20,
+        "avg_fee_r": 0.0774,
+        "avg_funding_r": 0.0044
+      },
+      "qualifies": false,
+      "inconclusive_oos_sample": false,
+      "portfolio_long_full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 118,
+        "trades_skipped_overlap": 315,
+        "win_rate_pct": 33.9,
+        "expectancy_r": -0.0808,
+        "total_r": -9.53,
+        "final_equity_usd": 22.85,
+        "net_pnl_usd": -7.15,
+        "net_return_pct": -23.83,
+        "max_dd_usd": 11.6,
+        "max_dd_pct": 37.94,
+        "max_losing_streak": 7
+      },
+      "portfolio_long_oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 35,
+        "trades_skipped_overlap": 119,
+        "win_rate_pct": 34.29,
+        "expectancy_r": -0.0436,
+        "total_r": -1.52,
+        "final_equity_usd": 28.86,
+        "net_pnl_usd": -1.14,
+        "net_return_pct": -3.81,
+        "max_dd_usd": 7.26,
+        "max_dd_pct": 20.09,
+        "max_losing_streak": 7
+      }
+    }
+  },
+  "qualifying_variants": [],
+  "portfolios": {
+    "short_only_all_tp2": {
+      "full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 201,
+        "trades_skipped_overlap": 617,
+        "win_rate_pct": 36.82,
+        "expectancy_r": -0.0158,
+        "total_r": -3.17,
+        "final_equity_usd": 27.62,
+        "net_pnl_usd": -2.38,
+        "net_return_pct": -7.93,
+        "max_dd_usd": 21.5,
+        "max_dd_pct": 64.37,
+        "max_losing_streak": 9
+      },
+      "oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 56,
+        "trades_skipped_overlap": 220,
+        "win_rate_pct": 48.21,
+        "expectancy_r": 0.3096,
+        "total_r": 17.34,
+        "final_equity_usd": 43.0,
+        "net_pnl_usd": 13.0,
+        "net_return_pct": 43.34,
+        "max_dd_usd": 3.63,
+        "max_dd_pct": 8.82,
+        "max_losing_streak": 4
+      }
+    },
+    "L0_baseline_plus_short_tp2": {
+      "long_exit": "all_tp1",
+      "full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 338,
+        "trades_skipped_overlap": 979,
+        "win_rate_pct": 36.69,
+        "expectancy_r": -0.1845,
+        "total_r": -62.35,
+        "final_equity_usd": -16.77,
+        "net_pnl_usd": -46.77,
+        "net_return_pct": -155.88,
+        "max_dd_usd": 57.42,
+        "max_dd_pct": 191.4,
+        "max_losing_streak": 13
+      },
+      "oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 88,
+        "trades_skipped_overlap": 286,
+        "win_rate_pct": 45.45,
+        "expectancy_r": 0.0772,
+        "total_r": 6.79,
+        "final_equity_usd": 35.09,
+        "net_pnl_usd": 5.09,
+        "net_return_pct": 16.98,
+        "max_dd_usd": 7.33,
+        "max_dd_pct": 20.39,
+        "max_losing_streak": 6
+      }
+    },
+    "L6_oversold_bb_reclaim_plus_short_tp2": {
+      "long_exit": "all_tp1",
+      "full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 309,
+        "trades_skipped_overlap": 1139,
+        "win_rate_pct": 40.45,
+        "expectancy_r": -0.0908,
+        "total_r": -28.05,
+        "final_equity_usd": 8.96,
+        "net_pnl_usd": -21.04,
+        "net_return_pct": -70.14,
+        "max_dd_usd": 27.63,
+        "max_dd_pct": 91.34,
+        "max_losing_streak": 6
+      },
+      "oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 88,
+        "trades_skipped_overlap": 391,
+        "win_rate_pct": 43.18,
+        "expectancy_r": 0.0071,
+        "total_r": 0.62,
+        "final_equity_usd": 30.47,
+        "net_pnl_usd": 0.47,
+        "net_return_pct": 1.55,
+        "max_dd_usd": 7.3,
+        "max_dd_pct": 22.44,
+        "max_losing_streak": 5
+      }
+    },
+    "L5_htf_trend_reclaim_plus_short_tp2": {
+      "long_exit": "all_tp2",
+      "full": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 269,
+        "trades_skipped_overlap": 982,
+        "win_rate_pct": 35.32,
+        "expectancy_r": -0.0513,
+        "total_r": -13.8,
+        "final_equity_usd": 19.65,
+        "net_pnl_usd": -10.35,
+        "net_return_pct": -34.5,
+        "max_dd_usd": 27.06,
+        "max_dd_pct": 81.02,
+        "max_losing_streak": 9
+      },
+      "oos": {
+        "initial_equity_usd": 30.0,
+        "risk_per_trade_usd": 0.75,
+        "trades_taken": 78,
+        "trades_skipped_overlap": 352,
+        "win_rate_pct": 41.03,
+        "expectancy_r": 0.1192,
+        "total_r": 9.29,
+        "final_equity_usd": 36.97,
+        "net_pnl_usd": 6.97,
+        "net_return_pct": 23.24,
+        "max_dd_usd": 7.77,
+        "max_dd_pct": 24.73,
+        "max_losing_streak": 6
+      }
+    }
+  }
+}
