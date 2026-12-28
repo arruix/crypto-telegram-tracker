@@ -30,7 +30,11 @@ export interface SignalUpdate {
   messageId: number;
 }
 
-const API_BASE = 'http://localhost:8000/api';
+export const API_BASE = 'http://localhost:8000/api';
+const ADMIN_TOKEN = (import.meta.env.VITE_ADMIN_TOKEN as string | undefined) || '';
+export function adminHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  return ADMIN_TOKEN ? { ...extra, 'X-Admin-Token': ADMIN_TOKEN } : { ...extra };
+}
 
 export async function getSignals(): Promise<CryptoSignal[]> {
   const res = await fetch(`${API_BASE}/signals`);

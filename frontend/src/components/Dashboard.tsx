@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { CryptoSignal, ScannedOpportunity, SignalUpdate } from '../utils/api';
+import { API_BASE, adminHeaders } from '../utils/api';
 import { getMarketScan, getUpdates } from '../utils/api';
 import { TrendingUp, Award, Activity, AlertCircle, Percent, Zap, RefreshCw, Loader2, Trophy, CheckCircle2 } from 'lucide-react';
 import { livePositionPnl, normalizePosition, slicePnl, stepPosition } from '../utils/positions';
@@ -202,11 +203,11 @@ export default function Dashboard({ signals, onAnalyzeViability }: DashboardProp
   }, []);
 
   const sendTelegramEmergencyAlert = (message: string) => {
-    fetch('/api/send_telegram_emergency', {
+    fetch(`${API_BASE}/send_telegram_emergency`, {
       method: 'POST',
-      headers: {
+      headers: adminHeaders({
         'Content-Type': 'application/json'
-      },
+      }),
       body: JSON.stringify({ message })
     })
     .then(res => res.json())

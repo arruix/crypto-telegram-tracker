@@ -13,11 +13,12 @@ import ssl
 import socket
 import struct
 import base64
+import hmac
 from datetime import datetime
 from contextlib import asynccontextmanager
 from typing import List, Optional
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
@@ -35,6 +36,16 @@ PHONE = os.getenv("TELEGRAM_PHONE", "")
 CHANNEL_RAW = os.getenv("TELEGRAM_CHANNEL", "")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
+
+def require_admin_token(x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token")):
+    if not ADMIN_TOKEN:
+        raise HTTPException(
+            status_code=503,
+            detail="Endpoint protegido: configura ADMIN_TOKEN en .env para habilitarlo."
+        )
+    if not x_admin_token or not hmac.compare_digest(x_admin_token.strip(), ADMIN_TOKEN):
+        raise HTTPException(status_code=403, detail="Token de administrador inválido o faltante.")
 
 # Normalize channel parameter and parse numeric Telegram ID if applicable
 CHANNEL = CHANNEL_RAW
@@ -388,10 +399,13 @@ app = FastAPI(title="Telegram Crypto Signal Tracker API", lifespan=lifespan)
 # Allow CORS for local frontend requests
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Admin-Token"],
 )
 
 # API ENDPOINTS
@@ -485,7 +499,7 @@ def update_signal(signal_id: str, payload: SignalUpdatePayload, db: Session = De
     return {"status": "updated", "id": signal.id}
 
 @app.delete("/api/signals/{signal_id}")
-def delete_signal(signal_id: str, db: Session = Depends(get_db)):
+def delete_signal(signal_id: str, db: Session = Depends(get_db), _auth=Depends(require_admin_token)):
     signal = db.query(Signal).filter(Signal.id == signal_id).first()
     if not signal:
         raise HTTPException(status_code=404, detail="Signal not found")
@@ -535,14 +549,14 @@ async def sync_history(limit: int = 300, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Failed to sync channel history: {str(e)}")
 
 @app.post("/api/reset")
-def clear_db(db: Session = Depends(get_db)):
+def clear_db(db: Session = Depends(get_db), _auth=Depends(require_admin_token)):
     db.query(Signal).delete()
     db.query(Update).delete()
     db.commit()
     return {"status": "database reset complete"}
 
 @app.post("/api/send_telegram_emergency")
-def send_telegram_emergency(req: EmergencyAlertRequest):
+def send_telegram_emergency(req: EmergencyAlertRequest, _auth=Depends(require_admin_token)):
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
         return {"status": "skipped", "reason": "bot credentials missing"}
     
