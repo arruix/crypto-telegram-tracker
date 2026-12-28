@@ -1,3 +1,4 @@
+import html
 import re
 
 def normalize_coin(coin: str) -> str:
@@ -177,3 +178,128 @@ def parse_update_text(text: str) -> dict:
         "profit_percent": profit_percent,
         "raw_text": text
     }
+
+SQUARE_NOISE = {
+    "THE", "AND", "FOR", "YOU", "ARE", "NOT", "THIS", "THAT", "WITH", "FROM", "HAVE", "WILL",
+    "LONG", "SHORT", "SPOT", "FUTURES", "FUTURE", "PERP", "PERPS", "LEVERAGE", "MARGIN",
+    "PUMP", "DUMP", "MOON", "BULL", "BEAR", "BULLISH", "BEARISH", "SIGNAL", "TRADE",
+    "ENTRY", "TARGET", "STOP", "LOSS", "PROFIT", "RISK", "HOLD", "HODL", "BUY", "SELL",
+    "USDT", "BUSD", "USDC", "FDUSD", "TUSD", "USD", "EUR", "GBP",
+    "BINANCE", "SQUARE", "TELEGRAM", "TWITTER", "YOUTUBE", "ALPHA", "GEMS", "GEM",
+    "AIRDROP", "LISTING", "NEW", "NOW", "TODAY", "WEEK", "ATH", "ATL", "RSI", "EMA", "VWAP",
+    "HTTP", "HTTPS", "WWW", "COM", "HTML", "AMP", "CEO", "KOL", "VIP", "PRO", "APP", "WEB",
+    "API", "NEWS", "LIVE", "VIDEO", "POST", "FOLLOW", "LIKE", "SHARE", "COMMENT",
+}
+
+SQUARE_ALIASES = {
+    "BITCOIN": "BTC",
+    "ETHEREUM": "ETH",
+    "SOLANA": "SOL",
+    "DOGECOIN": "DOGE",
+    "RIPPLE": "XRP",
+    "CARDANO": "ADA",
+    "AVALANCHE": "AVAX",
+    "POLKADOT": "DOT",
+    "CHAINLINK": "LINK",
+    "LITECOIN": "LTC",
+    "POLYGON": "POL",
+    "MATIC": "POL",
+}
+
+LONG_HINT = re.compile(
+    r"\b(longs?|buys?|alcista|compra(?:r|s)?|bullish|moon|breakout|squeeze|acumul\w*|pump(?:ing)?|calls?)\b",
+    re.IGNORECASE,
+)
+SHORT_HINT = re.compile(
+    r"\b(shorts?|sell|bajista|venta(?:s)?|vender|bearish|dump(?:ing)?|rejection|puts?)\b",
+    re.IGNORECASE,
+)
+
+def _normalize_square_coin(raw: str) -> str:
+    coin = re.sub(r"[^A-Za-z0-9]", "", raw or "").upper()
+    if coin.endswith("USDT"):
+        coin = coin[:-4]
+    elif coin.endswith("BUSD"):
+        coin = coin[:-4]
+    return SQUARE_ALIASES.get(coin, coin)
+
+def extract_square_mentions(text: str, valid_coins: set) -> list:
+    """Pull tickers and LONG/SHORT bias out of a pasted Binance Square feed."""
+    raw = html.unescape(text or "")
+    raw = re.sub(r"<[^>]+>", " ", raw)
+    raw = re.sub(r"https?://\S+", " ", raw)
+    if not raw.strip():
+        return []
+
+    valid = {str(c).upper() for c in (valid_coins or set())}
+    mentions = {}
+
+    def add(token: str, start: int, end: int, weight: int = 1):
+        coin = _normalize_square_coin(token)
+        if not coin or len(coin) < 2 or coin in SQUARE_NOISE:
+            return
+        if valid and coin not in valid:
+            thousand = f"1000{coin}"
+            if thousand in valid:
+                coin = thousand
+            else:
+                return
+        line_start = raw.rfind("\n", 0, start) + 1
+        line_end = raw.find("\n", end)
+        if line_end < 0:
+            line_end = len(raw)
+        ctx = raw[line_start:line_end]
+        long_votes = len(LONG_HINT.findall(ctx))
+        short_votes = len(SHORT_HINT.findall(ctx))
+        snippet = re.sub(r"\s+", " ", ctx).strip()
+        if len(snippet) > 180:
+            snippet = snippet[:177] + "…"
+        row = mentions.setdefault(coin, {
+            "coin": coin,
+            "mentions": 0,
+            "long_votes": 0,
+            "short_votes": 0,
+            "snippets": [],
+        })
+        row["mentions"] += weight
+        row["long_votes"] += long_votes
+        row["short_votes"] += short_votes
+        if snippet and snippet not in row["snippets"] and len(row["snippets"]) < 3:
+            row["snippets"].append(snippet)
+
+    for match in re.finditer(r"\$([A-Za-z][A-Za-z0-9]{1,14})", raw):
+        add(match.group(1), match.start(), match.end(), 3)
+    for match in re.finditer(r"#([A-Za-z][A-Za-z0-9]{1,14})", raw):
+        add(match.group(1), match.start(), match.end(), 2)
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9]{1,14})[/_-]USDT\b", raw, re.IGNORECASE):
+        add(match.group(1), match.start(), match.end(), 2)
+    for match in re.finditer(r"\b([A-Za-z][A-Za-z0-9]{1,14})USDT\b", raw, re.IGNORECASE):
+        add(match.group(1), match.start(), match.end(), 2)
+    for alias, coin in SQUARE_ALIASES.items():
+        for match in re.finditer(rf"\b{alias}\b", raw, re.IGNORECASE):
+            add(coin, match.start(), match.end(), 2)
+
+    tagged = sum(row["mentions"] for row in mentions.values())
+    for match in re.finditer(r"\b([A-Za-z]{2,12})\b", raw):
+        token = match.group(1).upper()
+        if valid and token in valid:
+            add(token, match.start(), match.end(), 1)
+        elif tagged == 0:
+            add(token, match.start(), match.end(), 1)
+
+    rows = []
+    for row in mentions.values():
+        if row["long_votes"] > row["short_votes"]:
+            direction = "LONG"
+        elif row["short_votes"] > row["long_votes"]:
+            direction = "SHORT"
+        else:
+            direction = "LONG"
+        rows.append({
+            "coin": row["coin"],
+            "mentions": row["mentions"],
+            "direction": direction,
+            "snippets": row["snippets"],
+        })
+    rows.sort(key=lambda r: r["mentions"], reverse=True)
+    return rows

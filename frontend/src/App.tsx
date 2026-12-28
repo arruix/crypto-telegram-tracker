@@ -1,14 +1,28 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Dashboard from './components/Dashboard';
 import SignalList from './components/SignalList';
 import ParserWorkspace from './components/ParserWorkspace';
 import CoinAnalytics from './components/CoinAnalytics';
 import ViabilityCalculator from './components/ViabilityCalculator';
-import { LayoutGrid, ClipboardList, Database, BarChart3, Bell, Zap } from 'lucide-react';
-import { getSignals } from './utils/api';
+import FundingBoard from './components/FundingBoard';
+import SqueezeScanner from './components/SqueezeScanner';
+import SquareScanner from './components/SquareScanner';
+import EmaRibbonScanner from './components/EmaRibbonScanner';
+import GoldenCrossScanner from './components/GoldenCrossScanner';
+import VolBreakoutScanner from './components/VolBreakoutScanner';
+import ScalpScanner from './components/ScalpScanner';
+import DcaPlanner from './components/DcaPlanner';
+import MajorsScanner from './components/MajorsScanner';
+import AlphaScanner from './components/AlphaScanner';
+import SpotScanner from './components/SpotScanner';
+import PinnedCoinPanel from './components/PinnedCoinPanel';
+import { PinnedCoinProvider } from './utils/pinnedCoin';
+import { LayoutGrid, ClipboardList, Database, BarChart3, Bell, Zap, Timer, Rocket, MessageSquare, Layers, Crosshair, Repeat, GitMerge, Sparkles, Flame, Gem, Coins } from 'lucide-react';
 import type { CryptoSignal } from './utils/api';
 
-type Tab = 'dashboard' | 'signals' | 'importer' | 'coin-stats' | 'viability';
+type Tab = 'dashboard' | 'signals' | 'importer' | 'coin-stats' | 'viability' | 'majors' | 'funding' | 'arranques' | 'square' | 'ribbon' | 'cross' | 'breakout' | 'scalp' | 'dca' | 'alpha' | 'spot';
+
+const TELEGRAM_CHANNEL_UI = false;
 
 interface ToastMessage {
   id: number;
@@ -17,34 +31,12 @@ interface ToastMessage {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
-  const [signals, setSignals] = useState<CryptoSignal[]>([]);
+  const [signals] = useState<CryptoSignal[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [viabilityCoin, setViabilityCoin] = useState<string | undefined>(undefined);
   const [viabilityDirection, setViabilityDirection] = useState<string | undefined>(undefined);
 
-  const loadSignals = () => {
-    getSignals().then((list) => {
-      setSignals(list);
-    }).catch(err => {
-      console.error('Failed to query API', err);
-    });
-  };
-
-  // Verify API connection and start polling on launch
-  useEffect(() => {
-    loadSignals();
-    
-    // Check if API is alive
-    getSignals().then(() => {
-      console.log('API Server connected');
-    }).catch(err => {
-      console.error('Failed to connect to API', err);
-      showToast('Servidor Backend inactivo. Inícialo con python main.py');
-    });
-
-    const timer = setInterval(loadSignals, 5000);
-    return () => clearInterval(timer);
-  }, []);
+  const loadSignals = () => undefined;
 
   const showToast = (text: string) => {
     const id = Date.now();
@@ -61,6 +53,7 @@ export default function App() {
   };
 
   return (
+    <PinnedCoinProvider>
     <div className="app-container">
       {/* Sidebar Navigation */}
       <aside className="sidebar">
@@ -80,30 +73,34 @@ export default function App() {
               <LayoutGrid size={18} />
               <span>Panel de Control</span>
             </li>
-            
-            <li
-              className={`nav-item ${activeTab === 'signals' ? 'active' : ''}`}
-              onClick={() => setActiveTab('signals')}
-            >
-              <ClipboardList size={18} />
-              <span>Historial Señales</span>
-            </li>
 
-            <li
-              className={`nav-item ${activeTab === 'importer' ? 'active' : ''}`}
-              onClick={() => setActiveTab('importer')}
-            >
-              <Database size={18} />
-              <span>Importar & Pegar</span>
-            </li>
+            {TELEGRAM_CHANNEL_UI && (
+              <>
+                <li
+                  className={`nav-item ${activeTab === 'signals' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('signals')}
+                >
+                  <ClipboardList size={18} />
+                  <span>Historial Señales</span>
+                </li>
 
-            <li
-              className={`nav-item ${activeTab === 'coin-stats' ? 'active' : ''}`}
-              onClick={() => setActiveTab('coin-stats')}
-            >
-              <BarChart3 size={18} />
-              <span>Estadísticas Moneda</span>
-            </li>
+                <li
+                  className={`nav-item ${activeTab === 'importer' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('importer')}
+                >
+                  <Database size={18} />
+                  <span>Importar & Pegar</span>
+                </li>
+
+                <li
+                  className={`nav-item ${activeTab === 'coin-stats' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('coin-stats')}
+                >
+                  <BarChart3 size={18} />
+                  <span>Estadísticas Moneda</span>
+                </li>
+              </>
+            )}
 
             <li
               className={`nav-item ${activeTab === 'viability' ? 'active' : ''}`}
@@ -111,6 +108,94 @@ export default function App() {
             >
               <Zap size={18} />
               <span>Análisis Viabilidad</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'majors' ? 'active' : ''}`}
+              onClick={() => setActiveTab('majors')}
+            >
+              <Sparkles size={18} />
+              <span>Majors & Tokenizadas</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'funding' ? 'active' : ''}`}
+              onClick={() => setActiveTab('funding')}
+            >
+              <Timer size={18} />
+              <span>Funding</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'arranques' ? 'active' : ''}`}
+              onClick={() => setActiveTab('arranques')}
+            >
+              <Rocket size={18} />
+              <span>Arranques</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'ribbon' ? 'active' : ''}`}
+              onClick={() => setActiveTab('ribbon')}
+            >
+              <Layers size={18} />
+              <span>Ribbon EMA</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'cross' ? 'active' : ''}`}
+              onClick={() => setActiveTab('cross')}
+            >
+              <GitMerge size={18} />
+              <span>Golden Cross</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'breakout' ? 'active' : ''}`}
+              onClick={() => setActiveTab('breakout')}
+            >
+              <Flame size={18} />
+              <span>Ruptura Vol.</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'scalp' ? 'active' : ''}`}
+              onClick={() => setActiveTab('scalp')}
+            >
+              <Crosshair size={18} />
+              <span>Scalp</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'spot' ? 'active' : ''}`}
+              onClick={() => setActiveTab('spot')}
+            >
+              <Coins size={18} />
+              <span>Binance Spot</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'alpha' ? 'active' : ''}`}
+              onClick={() => setActiveTab('alpha')}
+            >
+              <Gem size={18} />
+              <span>Binance Alpha</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'dca' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dca')}
+            >
+              <Repeat size={18} />
+              <span>DCA</span>
+            </li>
+
+            <li
+              className={`nav-item ${activeTab === 'square' ? 'active' : ''}`}
+              onClick={() => setActiveTab('square')}
+            >
+              <MessageSquare size={18} />
+              <span>Square</span>
             </li>
           </ul>
         </nav>
@@ -126,10 +211,11 @@ export default function App() {
 
       {/* Main Panel Content */}
       <main className="main-content">
+        <PinnedCoinPanel onAnalyzeViability={handleNavigateToViability} />
         {activeTab === 'dashboard' && (
           <Dashboard signals={signals} onAnalyzeViability={handleNavigateToViability} />
         )}
-        {activeTab === 'signals' && (
+        {TELEGRAM_CHANNEL_UI && activeTab === 'signals' && (
           <SignalList 
             signals={signals} 
             onShowToast={showToast} 
@@ -137,8 +223,8 @@ export default function App() {
             onAnalyzeViability={handleNavigateToViability} 
           />
         )}
-        {activeTab === 'importer' && <ParserWorkspace onShowToast={showToast} onRefresh={loadSignals} />}
-        {activeTab === 'coin-stats' && <CoinAnalytics signals={signals} />}
+        {TELEGRAM_CHANNEL_UI && activeTab === 'importer' && <ParserWorkspace onShowToast={showToast} onRefresh={loadSignals} />}
+        {TELEGRAM_CHANNEL_UI && activeTab === 'coin-stats' && <CoinAnalytics signals={signals} />}
         {activeTab === 'viability' && (
           <ViabilityCalculator 
             signals={signals} 
@@ -149,6 +235,39 @@ export default function App() {
               setViabilityDirection(undefined);
             }}
           />
+        )}
+        {activeTab === 'majors' && (
+          <MajorsScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'funding' && (
+          <FundingBoard onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'arranques' && (
+          <SqueezeScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'ribbon' && (
+          <EmaRibbonScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'cross' && (
+          <GoldenCrossScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'breakout' && (
+          <VolBreakoutScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'scalp' && (
+          <ScalpScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'spot' && (
+          <SpotScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'alpha' && (
+          <AlphaScanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'dca' && (
+          <DcaPlanner onAnalyzeViability={handleNavigateToViability} />
+        )}
+        {activeTab === 'square' && (
+          <SquareScanner onAnalyzeViability={handleNavigateToViability} />
         )}
       </main>
 
@@ -162,5 +281,6 @@ export default function App() {
         ))}
       </div>
     </div>
+    </PinnedCoinProvider>
   );
 }
