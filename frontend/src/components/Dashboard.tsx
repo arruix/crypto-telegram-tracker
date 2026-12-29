@@ -1685,6 +1685,9 @@ export default function Dashboard({ signals, onAnalyzeViability }: DashboardProp
                                       <PinButton coin={opp.coin} size={11} />
                                     </div>
                                     <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{opp.sentiment_summary}</span>
+                                    {opp.long_mode === 'observe_only' && (
+                                      <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--color-gold)', letterSpacing: '0.4px' }}>SOLO OBSERVAR</span>
+                                    )}
                                   </div>
                                 </td>
                                 <td>
@@ -1771,6 +1774,9 @@ export default function Dashboard({ signals, onAnalyzeViability }: DashboardProp
                                       <PinButton coin={opp.coin} size={11} />
                                     </div>
                                     <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{opp.sentiment_summary}</span>
+                                    {opp.long_mode === 'observe_only' && (
+                                      <span style={{ fontSize: '9px', fontWeight: 800, color: 'var(--color-gold)', letterSpacing: '0.4px' }}>SOLO OBSERVAR</span>
+                                    )}
                                   </div>
                                 </td>
                                 <td>

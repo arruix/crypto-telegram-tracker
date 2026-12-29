@@ -136,9 +136,10 @@ function viabilityTile(d: CoinOverview) {
   const v = d.viability;
   if (!v) return <Tile title="Viabilidad" status="Sin datos" tone="muted" />;
   const score = v.viability_score ?? 0;
-  const tone: Tone = score >= 60 ? 'good' : score >= 40 ? 'warn' : 'bad';
+  const observe = v.long_mode === 'observe_only';
+  const tone: Tone = observe ? 'warn' : score >= 60 ? 'good' : score >= 40 ? 'warn' : 'bad';
   return (
-    <Tile title={`Viabilidad ${v.direction}`} status={`${score}% · ${v.sentiment_summary}`} tone={tone}>
+    <Tile title={`Viabilidad ${v.direction}`} status={`${score}% · ${v.sentiment_summary}${observe ? ' · SOLO OBSERVAR' : ''}`} tone={tone}>
       {v.sar_confluence ? `SAR ${v.sar_confluence.sar_side} ${v.sar_confluence.pillars_met}/3` : ''}
     </Tile>
   );

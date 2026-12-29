@@ -62,14 +62,14 @@ function PlacementLadder({
 }: {
   lastPrice: number;
   direction: 'LONG' | 'SHORT';
-  entryLow: number;
-  entryHigh: number;
-  plannedEntry: number;
+  entryLow: number | null;
+  entryHigh: number | null;
+  plannedEntry: number | null;
   tp1: number;
   tp2: number;
   tp3: number;
   sl: number;
-  orderType: 'MARKET' | 'LIMIT';
+  orderType: 'MARKET' | 'LIMIT' | 'WAIT';
   magnets?: { id: string; label: string; price: number; tone?: 'magnet' | 'liq' }[];
 }) {
   const isLong = direction === 'LONG';
@@ -78,7 +78,9 @@ function PlacementLadder({
     { id: 'tp2', label: 'TP2 · 2R', price: tp2, tone: 'tp' },
     { id: 'tp1', label: 'TP1 · 1R', price: tp1, tone: 'tp' },
     { id: 'spot', label: 'Precio actual', price: lastPrice, tone: 'spot' },
-    { id: 'entry', label: orderType === 'LIMIT' ? 'Coloca el límite aquí' : 'Entrada a mercado', price: plannedEntry, tone: 'entry' },
+    ...(orderType === 'WAIT' || plannedEntry == null
+      ? []
+      : [{ id: 'entry', label: orderType === 'LIMIT' ? 'Coloca el límite aquí' : 'Entrada a mercado', price: plannedEntry, tone: 'entry' as const }]),
     { id: 'sl', label: 'Stop Loss · 1.75 ATR', price: sl, tone: 'sl' },
     ...magnets.map((m) => ({ id: m.id, label: m.label, price: m.price, tone: (m.tone ?? 'magnet') as 'magnet' | 'liq' })),
   ];
@@ -95,7 +97,7 @@ function PlacementLadder({
   return (
     <div style={{ marginTop: '4px' }}>
       <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '8px', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-        Escalera ATR · {isLong ? 'arriba = take profit' : 'arriba = stop'} · zona {formatLevel(entryLow)} – {formatLevel(entryHigh)}
+        Escalera ATR · {isLong ? 'arriba = take profit' : 'arriba = stop'} · {orderType === 'WAIT' || entryLow == null || entryHigh == null ? 'sin entrada · esperar retroceso' : `zona ${formatLevel(entryLow)} – ${formatLevel(entryHigh)}`}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
         {sorted.map((row) => (
@@ -158,15 +160,19 @@ export default function ViabilityCalculator({
 
   // Weights configuration state
   const [showWeightsConfig, setShowWeightsConfig] = useState(false);
+  // Slider defaults mirror backend/long_rules.py DEFAULT_VIABILITY_WEIGHTS (shared source of truth).
   const [weights, setWeights] = useState({
-    sentiment: 0.12,
-    momentum: 0.12,
+    sentiment: 0.10,
+    momentum: 0.10,
     technical: 0.18,
-    volume: 0.12,
+    volume: 0.11,
     futures: 0.13,
-    history: 0.18,
-    btc: 0.15,
+    history: 0.15,
+    btc: 0.13,
+    alignment: 0.10,
   });
+  // Weights are sent only after the user moves a slider; otherwise the backend score/verdict is used unchanged.
+  const [weightsCustomized, setWeightsCustomized] = useState(false);
 
   // State for opening a position
   const [showOpenPositionModal, setShowOpenPositionModal] = useState(false);
@@ -245,7 +251,7 @@ export default function ViabilityCalculator({
       const result = await getSignalViability(
         coinSymbol, 
         tradeDir === 'NEUTRAL' ? undefined : tradeDir,
-        currentWeights,
+        weightsCustomized ? currentWeights : null,
         selectedMarket
       );
       setAnalysis(result);
@@ -517,6 +523,7 @@ export default function ViabilityCalculator({
                   futures: 'Futuros (Funding/Ratio)',
                   history: 'Historial del Canal',
                   btc: 'Marea BTC (alts siguen a Bitcoin)',
+                  alignment: 'Alineación dirección / tendencia',
                 };
                 return (
                   <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -532,6 +539,7 @@ export default function ViabilityCalculator({
                       value={Math.round(value * 100)}
                       onChange={(e) => {
                         const newVal = parseFloat(e.target.value) / 100;
+                        setWeightsCustomized(true);
                         setWeights(prev => ({
                           ...prev,
                           [key]: newVal
@@ -843,9 +851,28 @@ export default function ViabilityCalculator({
                   )}
                   Veredicto de Operación
                 </h3>
+                {analysis.long_mode === 'observe_only' && (
+                  <div style={{ marginTop: '10px', padding: '10px 14px', borderRadius: '8px', background: 'rgba(234, 179, 8, 0.10)', border: '1px solid rgba(234, 179, 8, 0.35)' }}>
+                    <span style={{ fontSize: '12px', fontWeight: 800, letterSpacing: '0.5px', color: 'var(--color-gold)' }}>
+                      {analysis.long_mode_label || 'SOLO OBSERVAR'}
+                    </span>
+                    <p style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      {analysis.long_mode_note}
+                    </p>
+                    {(analysis.long_adjustments || []).map((adj, i) => (
+                      <p key={i} style={{ margin: '4px 0 0 0', fontSize: '12.5px', color: 'var(--color-gold)', lineHeight: 1.45 }}>{adj}</p>
+                    ))}
+                  </div>
+                )}
                 <p style={{ fontSize: '14.5px', color: 'var(--text-primary)', lineHeight: '1.6', marginTop: '10px', background: 'rgba(255,255,255,0.01)', padding: '12px 16px', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
                   {analysis.verdict}
                 </p>
+                {analysis.shadow_long_signals && (
+                  <p style={{ margin: '8px 0 0 0', fontSize: '12px', color: 'var(--text-muted)', lineHeight: 1.45 }}>
+                    Señales sombra (solo registro, no cambian el veredicto): L1 {analysis.shadow_long_signals.L1?.triggered ? 'activaría' : 'no activa'} · L9 {analysis.shadow_long_signals.L9?.triggered ? 'activaría' : 'no activa'}
+                    {analysis.shadow_long_signals.note ? ` · ${analysis.shadow_long_signals.note}` : ''}
+                  </p>
+                )}
               </div>
 
               {/* Recommendations Checklists */}
@@ -1187,14 +1214,18 @@ export default function ViabilityCalculator({
                   <div style={{ marginTop: '14px', padding: '12px 16px', background: 'rgba(255,255,255,0.01)', border: '1px solid var(--border-color)', borderRadius: '8px' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                       <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                        {analysis.smart_entry_advisor.order_type === 'LIMIT' ? 'Coloca la orden límite en:' : 'Entrada a mercado en:'}
+                        {analysis.smart_entry_advisor.order_type === 'WAIT' ? 'Sin entrada:' : analysis.smart_entry_advisor.order_type === 'LIMIT' ? 'Coloca la orden límite en:' : 'Entrada a mercado en:'}
                       </span>
                       <strong style={{ fontSize: '18px', fontFamily: 'Space Grotesk', color: 'var(--text-primary)' }}>
-                        {formatLevel(analysis.smart_entry_advisor.planned_entry ?? analysis.smart_entry_advisor.suggested_entry_high)} <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>USDT</span>
+                        {analysis.smart_entry_advisor.order_type === 'WAIT'
+                          ? 'Esperar retroceso'
+                          : `${formatLevel((analysis.smart_entry_advisor.planned_entry ?? analysis.smart_entry_advisor.suggested_entry_high) ?? 0)} USDT`}
                       </strong>
                     </div>
                     <div style={{ marginTop: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>
-                      Zona {formatLevel(analysis.smart_entry_advisor.suggested_entry_low)} – {formatLevel(analysis.smart_entry_advisor.suggested_entry_high)}
+                      {analysis.smart_entry_advisor.order_type === 'WAIT' || analysis.smart_entry_advisor.suggested_entry_low == null || analysis.smart_entry_advisor.suggested_entry_high == null
+                        ? 'No hay soporte cercano para una orden límite; no entres a mercado.'
+                        : `Zona ${formatLevel(analysis.smart_entry_advisor.suggested_entry_low)} – ${formatLevel(analysis.smart_entry_advisor.suggested_entry_high)}`}
                       {analysis.smart_entry_advisor.snap_to ? ` · ancla ${analysis.smart_entry_advisor.snap_to}` : ''}
                       {analysis.smart_entry_advisor.order_type === 'LIMIT' && (analysis.smart_entry_advisor.wait_pct ?? 0) > 0
                         ? ` · espera ${analysis.smart_entry_advisor.wait_pct?.toFixed(1)}%`
@@ -1208,7 +1239,7 @@ export default function ViabilityCalculator({
                 </div>
               )}
 
-              {analysis.market_data && (
+              {analysis.market_data && analysis.prediction && (
                 <PlacementLadder
                   lastPrice={analysis.market_data.last_price}
                   direction={analysis.prediction.direction}
@@ -1266,10 +1297,10 @@ export default function ViabilityCalculator({
                   onClick={() => {
                     if (analysis && analysis.prediction) {
                       const advisor = analysis.smart_entry_advisor;
-                      const calculatedEntry = advisor?.planned_entry
+                      const calculatedEntry = advisor?.order_type === 'WAIT' ? 0 : advisor?.planned_entry
                         ?? (advisor && (advisor.status === 'PULLBACK_RECOMMENDED' || advisor.status === 'AVOID_EXHAUSTION')
                           ? (analysis.prediction.direction === 'SHORT' ? advisor.suggested_entry_low : advisor.suggested_entry_high)
-                          : (analysis.market_data?.last_price || 0));
+                          : (analysis.market_data?.last_price || 0)) ?? 0;
 
                       setPositionForm({
                         coin: analysis.coin,

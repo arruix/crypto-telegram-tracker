@@ -222,6 +222,24 @@ export interface ViabilityAnalysis {
   direction: string;
   viability_score: number;
   verdict: string;
+  verdict_level?: 'EXCELENTE' | 'VIABLE' | 'PRECAUCION' | 'EVITAR';
+  base_verdict_level?: 'EXCELENTE' | 'VIABLE' | 'PRECAUCION' | 'EVITAR';
+  long_adjustments?: string[];
+  long_mode?: 'observe_only' | null;
+  long_mode_label?: string | null;
+  long_mode_note?: string | null;
+  long_features?: {
+    dist_ema50_atr_1h: number | null;
+    change_24h: number | null;
+    btc_change_24h: number | null;
+  };
+  shadow_long_signals?: {
+    bar_ts: number | null;
+    note?: string;
+    L1: { triggered: boolean; order_type?: string; entry_ref?: number; sl?: number; tp1?: number; tp2?: number };
+    L9: { triggered: boolean; order_type?: string; entry?: number; sl?: number; tp1?: number; tp2?: number; expiry_bars?: number };
+  } | null;
+  weights_used?: Record<string, number>;
   sentiment_summary: string;
   news: NewsItem[];
   market_data: MarketData | null;
@@ -400,11 +418,12 @@ export interface ViabilityAnalysis {
     status: 'IMMEDIATE_ENTRY' | 'PULLBACK_RECOMMENDED' | 'AVOID_EXHAUSTION';
     exhaustion_score: number;
     exhaustion_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
-    suggested_entry_low: number;
-    suggested_entry_high: number;
-    planned_entry?: number;
+    suggested_entry_low: number | null;
+    suggested_entry_high: number | null;
+    planned_entry?: number | null;
     wait_pct?: number;
-    order_type?: 'MARKET' | 'LIMIT';
+    order_type?: 'MARKET' | 'LIMIT' | 'WAIT';
+    no_entry?: boolean;
     snap_to?: string;
     rationale: string;
   } | null;
@@ -413,6 +432,9 @@ export interface ViabilityAnalysis {
 export async function getSignalViability(
   coin: string, 
   direction?: string,
+  // Only pass weights when the user customized them. Otherwise the backend applies
+  // its shared defaults (backend/long_rules.py DEFAULT_VIABILITY_WEIGHTS) and
+  // returns the score and verdict that the UI displays as-is.
   weights?: {
     sentiment: number;
     momentum: number;
@@ -421,7 +443,7 @@ export async function getSignalViability(
     futures: number;
     history: number;
     btc?: number;
-  },
+  } | null,
   market?: string
 ): Promise<ViabilityAnalysis> {
   const url = new URL(`${API_BASE}/viability`);
@@ -453,6 +475,8 @@ export interface ScannedOpportunity {
   coin: string;
   direction: 'LONG' | 'SHORT';
   viability_score: number;
+  long_mode?: 'observe_only' | null;
+  verdict_level?: string;
   sentiment_summary: string;
   last_price: number;
   price_change_percent: number;
@@ -690,6 +714,7 @@ export interface CoinOverview {
   viability: {
     direction: 'LONG' | 'SHORT';
     viability_score: number;
+    long_mode?: 'observe_only' | null;
     verdict: string;
     sentiment_summary: string;
     breakdown: ViabilityAnalysis['breakdown'];
