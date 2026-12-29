@@ -28,6 +28,24 @@ from database import init_db, SessionLocal, Signal, Update, SignalEvaluation
 from evaluation import run_historical_evaluation, compute_evaluation_stats, fetch_binance_futures_klines, normalize_binance_symbol, compute_atr_14
 from okx import fetch_okx_snapshot
 from parser import parse_signal_text, parse_update_text, extract_square_mentions, is_stop_loss_update
+from long_rules import (
+    DEFAULT_VIABILITY_WEIGHTS,
+    LONG_EXTENDED_ATR,
+    LONG_OBSERVE_NOTE,
+    closed_only,
+    downgrade_extended_long,
+    klines_to_candles,
+    long_alignment_base,
+    long_ema50_distance_atr,
+    long_momentum_score,
+    long_wait_for_pullback,
+    merge_weights,
+    shadow_l1_l9,
+    verdict_level_from_score,
+    verdict_texts,
+    weighted_viability_score,
+)
+from viability_log import log_viability_verdict, list_verdicts, grade_verdicts, ensure_viability_verdicts_table
 
 # Load environment configuration
 load_dotenv()
@@ -3571,17 +3589,8 @@ def compute_viability(
         
     # Default viability weights (sum = 1.00):
     # technical 0.18 + history 0.15 + futures 0.13 + btc 0.13 + volume 0.11 + sentiment 0.10 + momentum 0.10 + alignment 0.10 = 1.00
-    if weights is None:
-        weights = {
-            "sentiment": 0.10,
-            "momentum": 0.10,
-            "technical": 0.18,
-            "volume": 0.11,
-            "futures": 0.13,
-            "history": 0.15,
-            "btc": 0.13,
-            "alignment": 0.10,
-        }
+    # Shared definition: long_rules.DEFAULT_VIABILITY_WEIGHTS
+    weights = merge_weights(weights)
         
     try:
         coin_clean = re.sub(r"[^\w]", "", coin).upper()
@@ -3611,32 +3620,32 @@ def compute_viability(
             if dt_now.now() - cache_entry["timestamp"] < timedelta(minutes=5):
                 cached_res = cache_entry["result"].copy()
                 bd = cached_res["breakdown"]
-                # Recalculate weighted score dynamically with current weights
-                weighted_score = (
-                    (bd["sentiment"] * weights.get("sentiment", 0.12)) +
-                    (bd["momentum"] * weights.get("momentum", 0.12)) +
-                    (bd["technical"] * weights.get("technical", 0.18)) +
-                    (bd["volume"] * weights.get("volume", 0.12)) +
-                    (bd["futures"] * weights.get("futures", 0.13)) +
-                    (bd["history"] * weights.get("history", 0.18)) +
-                    (bd.get("btc", 50.0) * weights.get("btc", 0.15))
-                )
-                final_score = round(max(10.0, min(98.0, weighted_score)), 1)
+                # Same shared weights and verdict rules as the fresh computation
+                # (long_rules.DEFAULT_VIABILITY_WEIGHTS), including alignment.
+                final_score = weighted_viability_score(bd, weights)
                 cached_res["viability_score"] = final_score
-                
-                # Recalculate verdict and suggestions
-                if final_score >= 80.0:
-                    verdict = f"EXCELENTE VIABILIDAD ({final_score}%). Indicadores técnicos, tendencia de volumen y sentimiento alcista alineados. Alta probabilidad para abrir posición."
-                    sentiment_summary = "Altamente Alcista"
-                elif final_score >= 60.0:
-                    verdict = f"VIABLE / FAVORABLE ({final_score}%). Estructura técnica sana y tendencia favorable de mercado. Adecuado con gestión de riesgo normal."
-                    sentiment_summary = "Favorable"
-                elif final_score >= 40.0:
-                    verdict = f"PRECAUCIÓN / NEUTRAL ({final_score}%). Señales técnicas cruzadas o volatilidad incierta. Reduzca el apalancamiento."
-                    sentiment_summary = "Neutral"
-                else:
-                    verdict = f"RIESGO ELEVADO / EVITAR ({final_score}%). Contradicciones graves en la estructura de mercado."
-                    sentiment_summary = "Bajista / De Riesgo"
+                level = verdict_level_from_score(final_score)
+                cached_res["base_verdict_level"] = level
+                feats = cached_res.get("long_features") or {}
+                adjustments = []
+                if direction_upper == "LONG":
+                    dist = feats.get("dist_ema50_atr_1h")
+                    if dist is not None and dist > LONG_EXTENDED_ATR:
+                        level = downgrade_extended_long(level)
+                        adjustments.append(
+                            f"Veredicto bajado a {level}: precio {dist:.2f} ATR (1H) sobre la EMA50 de 1H (> {LONG_EXTENDED_ATR:.0f} ATR)."
+                        )
+                verdict, sentiment_summary = verdict_texts(level, final_score)
+                gem = cached_res.get("gemini_summary")
+                if gem:
+                    verdict += f" (Noticias: {gem})"
+                if direction_upper == "LONG":
+                    cached_res["long_mode"] = "observe_only"
+                    cached_res["long_mode_label"] = "SOLO OBSERVAR"
+                    cached_res["long_mode_note"] = LONG_OBSERVE_NOTE
+                    verdict = f"SOLO OBSERVAR · {verdict}"
+                cached_res["verdict_level"] = level
+                cached_res["long_adjustments"] = adjustments
                 cached_res["verdict"] = verdict
                 cached_res["sentiment_summary"] = sentiment_summary
                 return cached_res
@@ -4240,6 +4249,9 @@ def compute_viability(
         # Invert 24h momentum for SHORT so downward momentum scores high
         effective_change_pct = -price_change_pct if direction_upper == "SHORT" else price_change_pct
         momentum_score = max(0.0, min(100.0, 50.0 + (effective_change_pct * 10.0)))
+        if direction_upper == "LONG":
+            # LONG: momentum peaks at +3% 24h and decreases above it (no reward for chasing).
+            momentum_score = long_momentum_score(price_change_pct)
             
         # Query database for local historical track record (normalize base vs PAIR/USDT;
         # prefer real candle-evaluated outcomes over channel-reported status when available)
@@ -4273,12 +4285,8 @@ def compute_viability(
         if direction_upper in ["LONG", "SHORT"] and market_data:
             # Check alignment with 24h trend
             if direction_upper == "LONG":
-                if price_change_pct > 0:
-                    align_score = 85.0
-                elif price_change_pct < -2.0:
-                    align_score = 25.0
-                else:
-                    align_score = 50.0
+                # LONG: a positive 24h gain is already rewarded by momentum; do not reward it again.
+                align_score = long_alignment_base(price_change_pct)
             elif direction_upper == "SHORT":
                 if price_change_pct < 0:
                     align_score = 85.0
@@ -4501,8 +4509,35 @@ def compute_viability(
         if gemini_summary:
             verdict += f" (Noticias: {gemini_summary})"
 
+        # LONG guards (backtest: long_research.md). Numeric score is kept; only the verdict level changes.
+        base_verdict_level = verdict_level_from_score(final_score)
+        verdict_level = base_verdict_level
+        long_adjustments = []
+        dist_ema50_atr_1h = long_ema50_distance_atr(
+            last_px,
+            technical_data.get("ema_50"),
+            technical_data.get("atr_1h"),
+        )
+        if direction_upper == "LONG":
+            if dist_ema50_atr_1h is not None and dist_ema50_atr_1h > LONG_EXTENDED_ATR:
+                # A recent EMA retest bonus in the technical score does not cancel this downgrade.
+                verdict_level = downgrade_extended_long(base_verdict_level)
+                long_adjustments.append(
+                    f"Veredicto bajado de {base_verdict_level} a {verdict_level}: precio {dist_ema50_atr_1h:.2f} ATR (1H) "
+                    f"sobre la EMA50 de 1H (> {LONG_EXTENDED_ATR:.0f} ATR)."
+                )
+                if verdict_level != base_verdict_level:
+                    verdict, sentiment_summary = verdict_texts(verdict_level, final_score)
+                    if gemini_summary:
+                        verdict += f" (Noticias: {gemini_summary})"
+            verdict = f"SOLO OBSERVAR · {verdict}"
+
         # Actionable suggestions in Spanish
         suggestions = []
+        long_prefix_suggestions = []
+        if direction_upper == "LONG":
+            long_prefix_suggestions.append(LONG_OBSERVE_NOTE)
+            long_prefix_suggestions.extend(long_adjustments)
         if final_score >= 80.0:
             suggestions = [
                 "Ejecutar posición con apalancamiento estándar (ej. 10x-20x)",
@@ -4744,6 +4779,14 @@ def compute_viability(
                     entry_min = min(lower_vals) if len(lower_vals) > 1 else planned_entry - 0.35 * atr
                     order_type = "LIMIT"
                     wait_pct = ((last_price - planned_entry) / last_price) * 100
+                elif long_wait_for_pullback(trade_side, wait_for_structure, bool(below)):
+                    # Exhaustion with no nearby support: do not offer a market entry.
+                    entry_min = None
+                    entry_max = None
+                    planned_entry = None
+                    order_type = "WAIT"
+                    wait_pct = 0.0
+                    snap_to = "retroceso"
                 else:
                     entry_min = last_price - 0.3 * atr
                     entry_max = last_price + 0.05 * atr
@@ -4822,7 +4865,7 @@ def compute_viability(
 
             liq_clusters = futures_data.get("liq_clusters") or []
             liq_notes = []
-            dense_hit = next((c for c in liq_clusters if abs(c["price"] - planned_entry) <= 0.15 * atr), None)
+            dense_hit = None if planned_entry is None else next((c for c in liq_clusters if abs(c["price"] - planned_entry) <= 0.15 * atr), None)
             if dense_hit:
                 if trade_side == "LONG":
                     alt = magnets_below(planned_entry)
@@ -4841,18 +4884,21 @@ def compute_viability(
                         wait_pct = ((planned_entry - last_price) / last_price) * 100
                         liq_notes.append(f"límite fuera del cluster de liq en {dense_hit['price']:.4f}")
 
+            level_anchor = planned_entry if planned_entry is not None else last_price
             if trade_side == "LONG":
-                sl = planned_entry - risk
-                tp1 = planned_entry + risk
-                tp2 = planned_entry + 2.0 * risk
-                tp3 = planned_entry + 3.0 * risk
+                sl = level_anchor - risk
+                tp1 = level_anchor + risk
+                tp2 = level_anchor + 2.0 * risk
+                tp3 = level_anchor + 3.0 * risk
             else:
-                sl = planned_entry + risk
-                tp1 = planned_entry - risk
-                tp2 = planned_entry - 2.0 * risk
-                tp3 = planned_entry - 3.0 * risk
+                sl = level_anchor + risk
+                tp1 = level_anchor - risk
+                tp2 = level_anchor - 2.0 * risk
+                tp3 = level_anchor - 3.0 * risk
 
-            if trade_side == "LONG":
+            if planned_entry is None:
+                pass  # WAIT: no entry, keep reference SL/TP from the current price
+            elif trade_side == "LONG":
                 shorts_above = sorted(
                     [c for c in liq_clusters if c["kind"] == "SHORT_LIQ" and c["price"] > planned_entry],
                     key=lambda c: c["price"],
@@ -4920,7 +4966,16 @@ def compute_viability(
             side_note = f" Lado inferido {trade_side} (análisis NEUTRAL)." if inferred_side else ""
             atr_note = f" SL {sl_atr_mult:.2f}×ATR15m ({atr:.4f}) · TP 1R/2R/3R."
             snap_note = f" Ancla: {snap_to}." if snap_to != "spot" else ""
-            if order_type == "LIMIT" and trade_side == "LONG":
+            if order_type == "WAIT":
+                rationale = (
+                    f"ESPERAR RETROCESO: sin entrada. Precio {last_price:.4f} está extendido (agotamiento {exhaustion_level}, "
+                    f"RSI {rsi:.1f}) y no hay soporte cercano (EMA/BB, VWAP o PDL) para una orden límite. "
+                    f"No entres a mercado; espera un retroceso hacia soporte.{atr_note}{side_note}"
+                )
+                explanation = (
+                    f"LONG sin entrada: esperar retroceso. SL/TP de referencia calculados desde {last_price:.4f}."
+                )
+            elif order_type == "LIMIT" and trade_side == "LONG":
                 if status == "AVOID_EXHAUSTION":
                     rationale = (
                         f"No compres a mercado. Precio {last_price:.4f} está extendido (RSI {rsi:.1f}). "
@@ -4989,8 +5044,8 @@ def compute_viability(
             fp = format_price_precision
             prediction = {
                 "direction": trade_side,
-                "entry_min": fp(entry_min, last_price),
-                "entry_max": fp(entry_max, last_price),
+                "entry_min": fp(entry_min, last_price) if entry_min is not None else None,
+                "entry_max": fp(entry_max, last_price) if entry_max is not None else None,
                 "tp1": fp(tp1, last_price),
                 "tp2": fp(tp2, last_price),
                 "tp3": fp(tp3, last_price),
@@ -5010,20 +5065,33 @@ def compute_viability(
                 "status": status,
                 "exhaustion_score": exhaustion_score,
                 "exhaustion_level": exhaustion_level,
-                "suggested_entry_low": fp(entry_min, last_price),
-                "suggested_entry_high": fp(entry_max, last_price),
-                "planned_entry": fp(planned_entry, last_price),
+                "suggested_entry_low": fp(entry_min, last_price) if entry_min is not None else None,
+                "suggested_entry_high": fp(entry_max, last_price) if entry_max is not None else None,
+                "planned_entry": fp(planned_entry, last_price) if planned_entry is not None else None,
+                "no_entry": order_type == "WAIT",
                 "wait_pct": round(wait_pct, 2),
                 "order_type": order_type,
                 "snap_to": snap_to,
                 "rationale": rationale
             }
-            place_msg = (
+            if order_type == "WAIT":
+                place_msg = (
+                    f"ESPERAR RETROCESO: no hay entrada LONG ahora (agotamiento sin soporte cercano). "
+                    f"SL de referencia {fp(sl, last_price)} · TP1 de referencia {fp(tp1, last_price)}."
+                )
+            else:
+              place_msg = (
                 f"COLOCA {trade_side} {'LÍMITE' if order_type == 'LIMIT' else 'MERCADO'} en {fp(planned_entry, last_price)} USDT"
                 + (f" ({snap_to}, espera {wait_pct:.1f}%)" if order_type == "LIMIT" else "")
                 + f". SL {fp(sl, last_price)} (1.75 ATR) · TP1 1R {fp(tp1, last_price)} · TP2 2R · TP3 3R."
             )
+            if direction_upper == "LONG" and order_type != "WAIT":
+                # LONG verdicts are observe-only: do not phrase the plan as an order to place.
+                place_msg = "SOLO OBSERVAR · plan de referencia (no es una orden): " + place_msg
             suggestions.insert(0, place_msg)
+
+        if long_prefix_suggestions:
+            suggestions = long_prefix_suggestions + suggestions
 
         # 3f. Short Squeeze Analysis
         short_squeeze_analysis = None
@@ -5107,11 +5175,35 @@ def compute_viability(
                 "verdict": squeeze_verdict
             }
 
+        btc_change_24h = btc_tide.get("change_24h")
+        shadow_long_signals = None
+        if direction_upper == "LONG" and "kline_json" in locals() and kline_json:
+            try:
+                closed = closed_only(klines_to_candles(kline_json), int(time.time() * 1000))
+                shadow_long_signals = shadow_l1_l9(closed, btc_change_24h)
+            except Exception as e_shadow:
+                print(f"Shadow L1/L9 failed for {coin_clean}: {e_shadow}")
+                shadow_long_signals = None
+
         result = {
             "coin": coin_clean,
             "direction": direction_upper or "NEUTRAL",
             "viability_score": final_score,
             "verdict": verdict,
+            "verdict_level": verdict_level,
+            "base_verdict_level": base_verdict_level,
+            "long_adjustments": long_adjustments,
+            "long_mode": "observe_only" if direction_upper == "LONG" else None,
+            "long_mode_label": "SOLO OBSERVAR" if direction_upper == "LONG" else None,
+            "long_mode_note": LONG_OBSERVE_NOTE if direction_upper == "LONG" else None,
+            "long_features": {
+                "dist_ema50_atr_1h": round(dist_ema50_atr_1h, 3) if dist_ema50_atr_1h is not None else None,
+                "change_24h": price_change_pct,
+                "btc_change_24h": btc_change_24h,
+            },
+            "shadow_long_signals": shadow_long_signals,
+            "weights_used": dict(weights),
+            "gemini_summary": gemini_summary,
             "sentiment_summary": sentiment_summary,
             "news": news_items,
             "market_data": market_data,
@@ -5155,6 +5247,10 @@ def compute_viability(
             "timestamp": dt_now.now(),
             "result": result
         }
+        try:
+            log_viability_verdict(db, result)
+        except Exception as e_log:
+            print(f"viability verdict log error: {e_log}")
         return result
     finally:
         if db_created:
@@ -5181,18 +5277,45 @@ def get_viability(
     w_btc: Optional[float] = None,
     db: Session = Depends(get_db)
 ):
+    # Missing overrides fall back to the shared defaults (long_rules.DEFAULT_VIABILITY_WEIGHTS).
     weights = None
     if any(w is not None for w in [w_sentiment, w_momentum, w_technical, w_volume, w_futures, w_history, w_btc]):
-        weights = {
-            "sentiment": w_sentiment if w_sentiment is not None else 0.12,
-            "momentum": w_momentum if w_momentum is not None else 0.12,
-            "technical": w_technical if w_technical is not None else 0.18,
-            "volume": w_volume if w_volume is not None else 0.12,
-            "futures": w_futures if w_futures is not None else 0.13,
-            "history": w_history if w_history is not None else 0.18,
-            "btc": w_btc if w_btc is not None else 0.15,
-        }
+        weights = merge_weights({
+            "sentiment": w_sentiment,
+            "momentum": w_momentum,
+            "technical": w_technical,
+            "volume": w_volume,
+            "futures": w_futures,
+            "history": w_history,
+            "btc": w_btc,
+        })
     return compute_viability(coin, direction, db, weights, market)
+
+
+@app.get("/api/viability-weights")
+def get_viability_weights():
+    return {"weights": dict(DEFAULT_VIABILITY_WEIGHTS), "source": "backend/long_rules.py DEFAULT_VIABILITY_WEIGHTS"}
+
+
+@app.get("/api/viability-verdicts")
+def get_viability_verdicts(
+    symbol: Optional[str] = None,
+    side: Optional[str] = None,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+):
+    rows = list_verdicts(db, symbol=symbol, side=side, limit=limit)
+    return {"count": len(rows), "items": rows}
+
+
+@app.post("/api/viability-verdicts/grade")
+def grade_viability_verdicts(
+    limit: int = 200,
+    expire_days: int = 7,
+    force: bool = False,
+    db: Session = Depends(get_db),
+):
+    return grade_verdicts(db, limit=limit, expire_days=max(1, min(expire_days, 30)), force=force)
 
 def _funding_eta_label(ms_left: int) -> str:
     sec = max(0, int(ms_left / 1000))
@@ -7181,6 +7304,9 @@ def get_coin_overview(coin: str):
             "direction": side,
             "viability_score": v.get("viability_score"),
             "verdict": v.get("verdict"),
+            "verdict_level": v.get("verdict_level"),
+            "long_mode": v.get("long_mode"),
+            "long_mode_label": v.get("long_mode_label"),
             "sentiment_summary": v.get("sentiment_summary"),
             "breakdown": v.get("breakdown"),
             "btc_correlation": v.get("btc_correlation"),
